@@ -1,0 +1,50 @@
+# awLIB
+
+Okul kütüphanesi takip programı: kitaplar, üyeler, ödünç ve iade. Barkod okuyucuyla çalışır, internet gerektirmez;
+kayıtlar bilgisayarda durur ve her gün yedeklenir. Windows ve Pardus. mADEMatik Solutions.
+
+## Özellikler
+
+- **Ödünç / İade:** kitap okutulur; raftaysa ödünç verilir, ödünçteyse iade alınır. Geciken kitap ve kitap sayısı
+  uyarıları (engellemez), bugünkü işlemi geri alma.
+- **Kitaplar:** birden çok okulun kitapları tek listede, her kopya ayrı; dolap/raf, toplu yerleştirme, raf sayımı,
+  A4 etiket kâğıdına barkod basma (Code 128).
+- **Üyeler:** öğrenci (Excel'den toplu; e-Okul düzenini de okur), personel, dışarıdan gelenler.
+- **Gecikenler ve raporlar:** yazdırma ve Excel'e aktarma.
+- **Kullanıcılar:** yönetici ve görevli; kitabı kimin verdiği ve aldığı kayıtlıdır, ekran kilidi.
+- **Yedekleme:** her gün ve kapanışta, son 30 gün; ikinci yer (USB, ağ klasörü); geri yükleme.
+- **Güncelleme:** internet varsa yeni sürümü bildirir, onaylanınca kurar.
+
+## Kayıtların yeri
+
+| Sistem | Klasör |
+|---|---|
+| Windows | `%APPDATA%\awLIB` |
+| Pardus | `~/.config/awLIB` |
+
+`awlib.db` kayıtlar, `yedekler/` yedeklerdir. Klasör bilgisayar kullanıcısına özeldir: program hep aynı Windows/Pardus
+oturumunda açılmalı. Başka bilgisayara geçerken orada programı kurun, ilk kurulumu yapın, sonra Ayarlar → Yedekleme →
+"Dosyadan geri yükle" ile yedeği yükleyin. Yedek iki sistemde de aynıdır.
+
+## Geliştirme
+
+Node.js 22.16 ya da üstü.
+
+```bash
+npm install
+npm run electron:dev    # geliştirme (canlı yenileme)
+npm run electron        # derlenmiş hâliyle
+npm test                # iş kuralları (node --test)
+npm run test:electron   # programı açıp baştan sona dener; geçici profil kullanır
+npm run dist:linux      # .deb ve AppImage (release/)
+bash scripts/icons.sh   # simgeler
+```
+
+Windows paketi Linux'ta derlenmez; GitHub Actions üretir. Yayımlamadan yalnız paket üretmek için:
+
+```bash
+gh workflow run release.yml -f yayinla=false
+gh run download --name paket-Windows -D release
+```
+
+Kararlar ve sıradaki işler: [docs/yol-haritasi.md](docs/yol-haritasi.md).

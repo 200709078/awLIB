@@ -1,0 +1,111 @@
+{
+  "name": "awlib",
+  "productName": "awLIB",
+  "desktopName": "awlib",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "awLIB — okul kütüphanesi takip programı",
+  "author": "mADEMatik <ademvarol@madematik.com>",
+  "license": "MIT",
+  "homepage": "https://www.madematik.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/200709078/awLIB.git"
+  },
+  "main": "dist-electron/electron/main.js",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json --noEmit",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build": "npm run typecheck && npm run build:electron && vite build",
+    "electron:dev": "npm run build:electron && node scripts/dev-electron.mjs",
+    "electron": "npm run build && node scripts/start-electron.mjs",
+    "test": "npm run build:electron && node --test tests/*.test.mjs",
+    "test:electron": "npm run build && node scripts/test-electron.mjs",
+    "pack": "npm run build && electron-builder --dir",
+    "dist:linux": "npm run build && electron-builder --linux AppImage deb",
+    "dist:win": "npm run build && electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.madematik.awlib",
+    "productName": "awLIB",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "artifactName": "${productName}-${os}-${arch}.${ext}",
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "electronLanguages": [
+      "tr",
+      "en-US"
+    ],
+    "afterPack": "scripts/after-pack-linux.cjs",
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "build/icons",
+      "category": "Office;Database;Education",
+      "executableName": "awlib",
+      "syncDesktopName": true,
+      "desktop": {
+        "entry": {
+          "Name": "awLIB",
+          "Comment": "Okul kütüphanesi takip programı"
+        }
+      }
+    },
+    "deb": {
+      "packageCategory": "education",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libc6"
+      ],
+      "fpm": [
+        "--description",
+        "Okul kütüphanesi takip programı\nawLIB, okul kütüphanesinde kitapları, üyeleri ve ödünç işlemlerini barkod\nokuyucuyla takip eder. İnternet gerektirmez; kayıtlar bilgisayarda durur ve her\ngün yedeklenir.",
+        "build/linux/copyright=/usr/share/doc/awlib/copyright"
+      ]
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "awLIB"
+    }
+  },
+  "dependencies": {
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5",
+    "electron": "^44.13.3",
+    "electron-builder": "^26.18.0",
+    "typescript": "~6.0.2",
+    "vite": "^8.4.6"
+  }
+}
