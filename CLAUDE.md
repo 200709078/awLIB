@@ -26,5 +26,5 @@ School library program (Electron, TypeScript, Vite, SQLite). Speak Turkish with 
 - `UserError` messages are shown as they are; other errors are logged and shown as a general message.
 - `fillSelect` sets the value after the choices are in place: moving `<option>`s between selects changes the selection.
 - xlsx comes from SheetJS's own server (`cdn.sheetjs.com`); the npm registry copy is old and has known holes.
-- The updater asks GitHub's latest release and checks `SHA256SUMS.txt`; it finds nothing while the repository is private.
+- The updater asks GitHub's latest release and checks `SHA256SUMS.txt`; it works only while the repository is public (public since 2026-12-31).
 - Tests: `npm test` (services, on compiled code), `npm run test:electron` (needs a display; own profile through `AWLIB_USER_DATA`; `AWLIB_SHOTS=<folder>` keeps screenshots and the label PDF).

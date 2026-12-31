@@ -1,6 +1,6 @@
 # awLIB yol haritası
 
-Son güncelleme: 2026-12-30. Okul kütüphanesi için barkodlu kitap takip programı.
+Son güncelleme: 2026-12-31. Okul kütüphanesi için barkodlu kitap takip programı.
 
 **Durum:** 1-7. adımlar kodlandı (2026-12-30, kullanıcı onayıyla). Eski kayıtların aktarılması (8) ve web kataloğu (9)
 yapılmadı; açık onay bekliyor. Okulda, gerçek okuyucu ve yazıcıyla henüz denenmedi.
@@ -124,8 +124,8 @@ Tek üye listesi; her üyenin türü vardır:
 
 - İnternet varsa açılışta yeni sürüm denetlenir; "Yeni sürüm var" denir, görevli onaylayınca indirilip kurulur. İnternet
   yoksa program sormadan çalışmayı sürdürür. Güncellemeden önce otomatik yedek alınır.
-- Yazıldı (`electron/updater.ts`): GitHub'daki son sürüme bakar, paketi `SHA256SUMS.txt` ile doğrular. Depo gizliyken
-  yeni sürümü göremez; çalışması için deponun herkese açık olması ve sürüm yayımlanması gerekir.
+- Yazıldı (`electron/updater.ts`): GitHub'daki son sürüme bakar, paketi `SHA256SUMS.txt` ile doğrular. Bunun
+  için depo 2026-12-31'de herkese açıldı ve 0.1.0 yayımlandı (kullanıcı onayı); depo yeniden gizlenirse güncelleme durur.
 
 ### Eski kayıtların aktarılması (karar, 2026-12-30)
 
@@ -231,8 +231,8 @@ Her adım kullanıcının açık onayıyla başlar; bitince denenir ve durulur.
 - [ ] Kesin kitap sayısı (acil değil, tasarımı etkilemiyor).
 - [ ] Kütüphane görevlisine sorulacak: süre uzatma var mı, gecikince ne yapılıyor?
 - [ ] İnternete yedekleme isteniyor mu?
-- [ ] GitHub deposu (`200709078/awLIB`) gizli açıldı. İnternetten güncelleme için herkese açılacak mı?
-- [ ] İlk sürümün (0.1.0) yayımlanması.
+- [x] GitHub deposu (`200709078/awLIB`) herkese açıldı (2026-12-31).
+- [x] İlk sürüm (0.1.0) yayımlandı (2026-12-31).
 - [ ] Okuyucu kodu yazdıktan sonra Enter'a da basıyor mu (belgede alt satıra geçiyor mu)? İki durum da desteklenir.
 - [ ] Etiket kâğıdının ölçüsü (A4 sayfada kaç etiket).
 - [ ] Kütüphanede dolap ve raflar şimdi numaralı mı, kitaplar neye göre dizili?
