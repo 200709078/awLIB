@@ -248,7 +248,9 @@ Her adım kullanıcının açık onayıyla başlar; bitince denenir ve durulur.
 - [ ] İnternete yedekleme isteniyor mu?
 - [x] GitHub deposu (`200709078/awLIB`) herkese açıldı (2026-12-31).
 - [x] İlk sürüm (0.1.0) yayımlandı (2026-12-31).
-- [ ] 0.1.1 (tek okul, yeni simge) 2026-12-31'de yayımlandı; kurulu 0.1.0'dan program içi güncelleme denenecek.
+- [x] 0.1.1 (tek okul, yeni simge) 2026-12-31'de yayımlandı; Pardus'ta kurulu 0.1.0'dan program içi güncelleme çalıştı
+  (kullanıcı denedi).
+- [ ] Windows'ta program içi güncelleme denenecek (kurulum yolu farklı).
 - [ ] Okuyucu kodu yazdıktan sonra Enter'a da basıyor mu (belgede alt satıra geçiyor mu)? İki durum da desteklenir.
 - [ ] Etiket kâğıdının ölçüsü (A4 sayfada kaç etiket).
 - [ ] Kütüphanede dolap ve raflar şimdi numaralı mı, kitaplar neye göre dizili?
