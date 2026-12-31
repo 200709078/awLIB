@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
+import { Books } from '../dist-electron/electron/books.js'
+import { readSettings } from '../dist-electron/electron/settings.js'
+import { APPLICATION_ID, MIGRATIONS, Store } from '../dist-electron/electron/store.js'
 import { addBook, addStudent, open } from './helpers.mjs'
 
 test('ödünç ve iade: son teslim, gecikme, kim verdi kim aldı', async t => {
@@ -78,12 +85,61 @@ test('ödünçteki kitap kaybolursa kayıt kapanır; geri alınca ikisi de döne
   assert.deepEqual([back.status, back.loan.id], ['active', loan])
 })
 
-test('aynı barkod iki okulda olabilir, bir okulda olamaz', async t => {
+test('aynı barkod yalnız başka yerden gelen kitapta olabilir', async t => {
   const lib = open(t)
   addBook(lib, 'Bizim', { barcode: '1001' })
-  addBook(lib, 'Onların', { barcode: '1001', schoolId: lib.theirs })
+  assert.throws(() => addBook(lib, 'Başka', { barcode: '1001' }), /başka bir kitapta: Bizim.*Nereden geldi/)
+  addBook(lib, 'Onların', { barcode: '1001', origin: 'Öteki Lise' })
+  assert.throws(() => addBook(lib, 'Onların 2', { barcode: '1001', origin: ' öteki  lise ' }), /başka bir kitapta/)
+  addBook(lib, 'Onların 3', { origin: 'ÖTEKİ LİSE' })
+  assert.deepEqual(await lib.call('books.origins'), ['Öteki Lise'], 'aynı ad ayrı yazılsa da tek yer sayılır')
   assert.equal((await lib.call('desk.find', '1001')).copies.length, 2)
-  assert.throws(() => addBook(lib, 'Başka', { barcode: '1001' }), /başka bir kitabında/)
+  assert.equal((await lib.call('books.list', { query: 'oteki' })).length, 2)
+})
+
+test('başka yerden gelenler topluca geri gönderilir, geri alınır', async t => {
+  const lib = open(t)
+  const origin = 'Öteki Lise'
+  const ours = addBook(lib, 'Bizim', { barcode: '1' }).copyId
+  const [shelf, out, lost] = [addBook(lib, 'Rafta', { barcode: '1', origin }), addBook(lib, 'Ödünçte', { origin }), addBook(lib, 'Kayıp', { origin })].map(made => made.copyId)
+  const member = addStudent(lib, 'Ali Kaya', '5')
+  await lib.call('desk.lend', out, member)
+  await lib.call('books.setStatus', lost, 'lost')
+  const ids = await lib.call('books.sendBack', origin)
+  assert.deepEqual(ids, [shelf])
+  assert.deepEqual((await lib.call('desk.find', '1')).copies.map(copy => copy.id), [ours], 'giden kitabın numarası artık soru sormaz')
+  assert.equal((await lib.call('books.list', {})).length, 3)
+  assert.equal((await lib.call('books.list', { status: 'withdrawn' })).length, 1)
+  const sum = await lib.call('reports.summary')
+  assert.deepEqual([sum.copies, sum.available, sum.out, sum.lost, sum.withdrawn, sum.borrowed, sum.sentBack], [3, 1, 1, 1, 0, 2, 1])
+  await assert.rejects(lib.call('books.sendBack', origin), /kitap yok/)
+  await assert.rejects(lib.call('books.sendBack', ''), /nereden/)
+  assert.equal((await lib.call('books.fromOrigin', origin)).length, 3)
+  await lib.call('books.undoSendBack', ids)
+  assert.equal((await lib.call('desk.find', '1')).copies.length, 2)
+})
+
+test('0.1.0 kayıtları yeni düzene kayıpsız geçer', t => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'awlib-eski-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const file = path.join(folder, 'awlib.db')
+  const old = new DatabaseSync(file)
+  old.exec(MIGRATIONS[0])
+  const at = '2026-12-30 10:00:00'
+  old.exec(`PRAGMA application_id = ${APPLICATION_ID}; PRAGMA user_version = 1;
+    INSERT INTO schools VALUES (1, 'a', 'Bizim "Lise"', '${at}'), (2, 'b', 'Öteki Lise', '${at}');
+    INSERT INTO books (id, uid, title, search, created_at, updated_at) VALUES (1, 'c', 'Kitap', 'kitap', '${at}', '${at}');
+    INSERT INTO copies VALUES (1, 'd', 1, 1, '5', '5', NULL, 'active', '${at}', '${at}'), (2, 'e', 1, 2, '5', '5', NULL, 'lost', '${at}', '${at}');
+    INSERT INTO members (id, uid, type, name, search, created_at, updated_at) VALUES (1, 'f', 'guest', 'Veli', 'veli', '${at}', '${at}');
+    INSERT INTO loans (id, uid, copy_id, member_id, loaned_at, due_on, updated_at) VALUES (1, 'g', 1, 1, '${at}', '2027-01-14', '${at}')`)
+  old.close()
+  const store = new Store(file)
+  t.after(() => store.close())
+  assert.equal(readSettings(store).schoolName, 'Bizim "Lise"')
+  const copies = new Books(store).copies()
+  assert.deepEqual(copies.map(copy => [copy.id, copy.origin, copy.status, copy.loan?.member]), [[1, '', 'active', 'Veli'], [2, 'Öteki Lise', 'lost', undefined]])
+  assert.throws(() => store.run('DELETE FROM copies WHERE id = 1'), /FOREIGN KEY/, 'bağlar denetleniyor')
+  assert.equal(store.get('PRAGMA user_version').user_version, MIGRATIONS.length)
 })
 
 test('verilen numara kullanılan numaraları atlar; ISBN okutulunca kopyalar bulunur', async t => {
@@ -91,18 +147,18 @@ test('verilen numara kullanılan numaraları atlar; ISBN okutulunca kopyalar bul
   addBook(lib, 'Elle', { barcode: '70000001' })
   const { bookId, copyId } = addBook(lib, 'Kitap', { isbn: '978-0-306-40615-7' })
   assert.equal(lib.library.books.copy(copyId).barcode, '70000002')
-  await lib.call('books.addCopy', bookId, { schoolId: lib.theirs })
+  await lib.call('books.addCopy', bookId, { origin: 'Öteki Lise' })
   const found = await lib.call('desk.find', '9780306406157')
   assert.deepEqual([found.by, found.copies.length], ['isbn', 2])
   assert.equal((await lib.call('desk.find', '999')).by, 'none')
   assert.equal((await lib.call('desk.find', 'KİTAP')).by, 'text')
-  await assert.rejects(lib.call('books.create', { title: 'KITAP' }, { schoolId: lib.ours }, false), error => error.code === 'similar' && error.data === bookId)
+  await assert.rejects(lib.call('books.create', { title: 'KITAP' }, {}, false), error => error.code === 'similar' && error.data === bookId)
 })
 
 test('ödünç geçmişi olan kitap silinmez, olmayan son kopyasıyla silinir', async t => {
   const lib = open(t)
   const { bookId, copyId } = addBook(lib, 'Kitap')
-  const second = lib.library.books.addCopy(bookId, { schoolId: lib.ours })
+  const second = lib.library.books.addCopy(bookId, {})
   await lib.call('desk.lend', copyId, addStudent(lib, 'Ali Kaya', '5'))
   await assert.rejects(lib.call('books.removeCopy', copyId), /silinmez/)
   assert.equal((await lib.call('books.removeCopy', second)).bookRemoved, false)
@@ -142,7 +198,7 @@ test('üye kuralları', async t => {
 
 test('raporlar', async t => {
   const lib = open(t)
-  const [a, b] = [addBook(lib, 'A'), addBook(lib, 'B', { schoolId: lib.theirs })]
+  const [a, b] = [addBook(lib, 'A'), addBook(lib, 'B', { origin: 'Öteki Lise' })]
   const member = addStudent(lib, 'Ali Kaya', '5')
   await lib.call('desk.lend', a.copyId, member)
   await lib.call('desk.giveBack', a.copyId)
@@ -151,6 +207,6 @@ test('raporlar', async t => {
   assert.deepEqual((await lib.call('reports.ranking', 'books', '2026-09-01', '2026-10-05')).map(row => [row.name, row.count]), [['A', 2], ['B', 1]])
   assert.equal((await lib.call('reports.ranking', 'classes', '2026-09-01', '2026-10-05'))[0].count, 3)
   assert.equal((await lib.call('reports.ranking', 'books', '2026-10-06', '2026-10-07')).length, 0)
-  const [ours] = await lib.call('reports.summary')
-  assert.deepEqual([ours.copies, ours.available, ours.out], [1, 0, 1])
+  const sum = await lib.call('reports.summary')
+  assert.deepEqual([sum.titles, sum.copies, sum.available, sum.out, sum.borrowed], [2, 2, 0, 2, 1])
 })

@@ -10,7 +10,7 @@ export const APPLICATION_ID = 0x61774c42
  * One entry per released schema; an entry is never edited after release, a change is a new entry.
  * `uid` and `updated_at` are there for the web catalogue planned later.
  */
-const MIGRATIONS: string[] = [`
+export const MIGRATIONS: string[] = [`
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
   CREATE TABLE schools (
     id INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE, name TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -64,6 +64,25 @@ const MIGRATIONS: string[] = [`
   CREATE UNIQUE INDEX loans_open ON loans (copy_id) WHERE returned_at IS NULL AND cancelled_at IS NULL;
   CREATE INDEX loans_copy ON loans (copy_id);
   CREATE INDEX loans_member ON loans (member_id);
+`, `
+  -- 2 (0.1.1): one library. The second school became a note on the copy, "origin"; empty means our own book.
+  INSERT INTO settings (key, value) SELECT 'schoolName', json_quote(name) FROM schools ORDER BY id LIMIT 1;
+  CREATE TABLE copies_new (
+    id INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE,
+    book_id INTEGER NOT NULL REFERENCES books (id), origin TEXT NOT NULL DEFAULT '',
+    barcode TEXT NOT NULL, barcode_key TEXT NOT NULL,
+    shelf_id INTEGER REFERENCES shelves (id),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'lost', 'withdrawn')),
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  ) STRICT;
+  INSERT INTO copies_new SELECT c.id, c.uid, c.book_id, CASE WHEN c.school_id = (SELECT min(id) FROM schools) THEN '' ELSE s.name END,
+    c.barcode, c.barcode_key, c.shelf_id, c.status, c.created_at, c.updated_at FROM copies c JOIN schools s ON s.id = c.school_id;
+  DROP TABLE copies;
+  ALTER TABLE copies_new RENAME TO copies;
+  CREATE INDEX copies_barcode ON copies (barcode_key);
+  CREATE INDEX copies_book ON copies (book_id);
+  CREATE INDEX copies_shelf ON copies (shelf_id);
+  DROP TABLE schools;
 `]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
@@ -82,8 +101,10 @@ export class Store {
     this.path = path
     this.db = new DatabaseSync(path)
     try {
-      this.db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL')
+      // Foreign keys are off while a migration rebuilds a table; the pragma does nothing inside a transaction.
+      this.db.exec('PRAGMA foreign_keys = OFF; PRAGMA busy_timeout = 3000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL')
       this.#migrate()
+      this.db.exec('PRAGMA foreign_keys = ON')
     } catch (error) {
       this.db.close()
       throw error
@@ -100,6 +121,7 @@ export class Store {
     for (let index = version; index < SCHEMA_VERSION; index++) {
       this.tx(() => {
         this.db.exec(MIGRATIONS[index]!)
+        if (this.get('PRAGMA foreign_key_check')) throw new Error(`Migration ${index + 1} broke a reference.`)
         this.db.exec(`PRAGMA application_id = ${APPLICATION_ID}; PRAGMA user_version = ${index + 1}`)
       })
     }

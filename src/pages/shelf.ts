@@ -1,5 +1,5 @@
 import { api, type Copy, type Shelf } from '../api'
-import { app, confirmLoss, heading, memberLine } from '../app'
+import { app, confirmLoss, goneLabel, heading, memberLine, originText } from '../app'
 import { button, confirmDialog, guard, h, openDialog, select, showError, table, toast } from '../ui/dom'
 import { catchTyping, listenScanner } from '../ui/scan'
 
@@ -12,7 +12,7 @@ async function chooseCopy(copies: Copy[]): Promise<Copy | null> {
       chosen = copy
       close()
     },
-  }, h('strong', {}, copy.title), h('span', {}, copy.school), h('span', { class: 'muted' }, [copy.barcode, copy.place].filter(Boolean).join(' · ')))))])
+  }, h('strong', {}, copy.title), copy.origin && h('span', {}, originText(copy)), h('span', { class: 'muted' }, [copy.barcode, copy.place].filter(Boolean).join(' · ')))))])
   return chosen
 }
 
@@ -115,7 +115,7 @@ export function countPage(): HTMLElement {
             .map(([name, value]) => h('div', { class: 'tile' }, h('strong', {}, value), h('span', {}, name)))),
         part('Ödünçte görünüyor ama rafta', 'İadesi işlenmemiş olabilir.', result.onLoan, copy => `${memberLine({ name: copy.loan!.member, className: copy.loan!.className })} üzerinde`, fix('İade al', copy => api.desk.giveBack(copy.id))),
         part('Yanlış rafta', 'Kitabı yerine götürün ya da kaydını bu rafa taşıyın.', result.misplaced, copy => (copy.place ? `Yeri: ${copy.place}` : 'Yeri belirtilmemiş'), fix('Bu rafa taşı', copy => api.books.place(copy.id, counting.shelfId))),
-        part('Kayıp ya da ayrılmış görünüyor ama rafta', '', result.closed, copy => (copy.status === 'lost' ? 'Kayıp' : 'Ayrılmış'), fix('Yeniden rafta say', copy => api.books.setStatus(copy.id, 'active'))),
+        part('Kayıp ya da ayrılmış görünüyor ama rafta', '', result.closed, copy => (copy.status === 'lost' ? 'Kayıp' : goneLabel(copy)), fix('Yeniden rafta say', copy => api.books.setStatus(copy.id, 'active'))),
         counting.unknown.size > 0 ? h('section', {}, h('h2', {}, `Kayıtsız barkodlar (${counting.unknown.size})`), h('p', {}, [...counting.unknown].join(', '))) : '',
         part('Eksik', `Kaydı ${label} olan, ödünçte olmayan ama okutulmayan kitaplar.`, result.missing, () => '', fix('Kayıp', async copy => {
           if (await confirmLoss(copy)) await api.books.setStatus(copy.id, 'lost')

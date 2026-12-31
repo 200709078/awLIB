@@ -6,7 +6,7 @@ import { booksPage } from './pages/books'
 import { deskPage } from './pages/desk'
 import { lockPage, loginDialog, loginPage, rescuePage, setupPage } from './pages/entry'
 import { membersPage } from './pages/members'
-import { overduePage, reportsPage } from './pages/reports'
+import { originsPage, overduePage, reportsPage } from './pages/reports'
 import { settingsPage } from './pages/settings'
 import { countPage, placePage } from './pages/shelf'
 import { guard, h, showError } from './ui/dom'
@@ -14,7 +14,7 @@ import './style.css'
 
 const PAGES: Record<PageName, { title: string; key: string; build: (part: string) => HTMLElement }> = {
   desk: { title: 'Ödünç / İade', key: 'F1', build: deskPage },
-  books: { title: 'Kitaplar', key: 'F2', build: part => (part === 'place' ? placePage() : part === 'count' ? countPage() : booksPage(part)) },
+  books: { title: 'Kitaplar', key: 'F2', build: part => (part === 'place' ? placePage() : part === 'count' ? countPage() : part === 'origins' ? originsPage() : booksPage(part)) },
   members: { title: 'Üyeler', key: 'F3', build: membersPage },
   overdue: { title: 'Gecikenler', key: 'F4', build: overduePage },
   reports: { title: 'Raporlar', key: 'F5', build: reportsPage },

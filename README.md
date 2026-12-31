@@ -7,7 +7,7 @@ kayıtlar bilgisayarda durur ve her gün yedeklenir. Windows ve Pardus. mADEMati
 
 - **Ödünç / İade:** kitap okutulur; raftaysa ödünç verilir, ödünçteyse iade alınır. Geciken kitap ve kitap sayısı
   uyarıları (engellemez), bugünkü işlemi geri alma.
-- **Kitaplar:** birden çok okulun kitapları tek listede, her kopya ayrı; dolap/raf, toplu yerleştirme, raf sayımı,
+- **Kitaplar:** her kopya ayrı; başka yerden geçici gelen kitaplar için "Nereden geldi" notu ve toplu geri gönderme; dolap/raf, toplu yerleştirme, raf sayımı,
   A4 etiket kâğıdına barkod basma (Code 128).
 - **Üyeler:** öğrenci (Excel'den toplu; e-Okul düzenini de okur), personel, dışarıdan gelenler.
 - **Gecikenler ve raporlar:** yazdırma ve Excel'e aktarma.

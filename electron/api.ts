@@ -41,12 +41,10 @@ export function createApi(library: Library, shell: Shell) {
       if (phase !== 'ready') return { phase, problem: library.problem, user: null, locked: false, users: [], settings: null }
       return { phase, problem: '', user: library.user, locked: library.locked, users: library.users.names(), settings: readSettings(library.store) }
     },
-    setup: (input: { schools: string[]; name: string; password: string }) => {
+    setup: (input: { school: string; name: string; password: string }) => {
       if (library.phase !== 'setup') throw new UserError('Kurulum zaten yapılmış.')
       return library.store.tx(() => {
-        const names = input.schools.filter(name => name.trim())
-        if (names.length === 0) throw new UserError('Okulun adını yazın.')
-        for (const name of names) library.books.saveSchool(null, name)
+        saveSettings(library.store, { schoolName: input.school })
         const id = library.users.create({ name: input.name, role: 'admin', password: input.password })
         const code = library.users.newRecoveryCode()
         library.user = library.users.login(id, input.password)
@@ -111,7 +109,10 @@ export function createApi(library: Library, shell: Shell) {
     updateCopy: (id: number, copy: CopyInput) => library.books.updateCopy(id, copy),
     setStatus: (id: number, status: CopyStatus) => library.books.setStatus(id, status, userId()),
     removeCopy: (id: number) => library.books.removeCopy(id),
-    schools: () => library.books.schools(),
+    origins: () => library.books.origins(),
+    fromOrigin: (origin: string) => library.books.fromOrigin(origin),
+    sendBack: (origin: string) => library.books.sendBack(origin),
+    undoSendBack: (ids: number[]) => library.books.undoSendBack(ids),
     shelves: () => library.books.shelves(),
     place: (copyId: number, shelfId: number | null) => library.books.place(copyId, shelfId),
     count: (shelfId: number, copyIds: number[]) => library.books.count(shelfId, copyIds),
@@ -170,8 +171,6 @@ export function createApi(library: Library, shell: Shell) {
       if ('backupFolder' in change) throw new UserError('İkinci yedek yeri klasör seçilerek değiştirilir.')
       return saveSettings(library.store, change)
     },
-    saveSchool: (id: number | null, name: string) => library.books.saveSchool(id, name),
-    removeSchool: (id: number) => library.books.removeSchool(id),
     addCabinet: (cabinet: string, count: number) => library.books.addCabinet(cabinet, count),
     removeShelf: (id: number) => library.books.removeShelf(id),
     users: () => library.users.list(),

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { answer, createApi } from '../dist-electron/electron/api.js'
 import { Library } from '../dist-electron/electron/library.js'
 
-/** A library in a folder of its own, set up with two schools, on 5 October 2026. */
+/** A library in a folder of its own, set up, on 5 October 2026. */
 export function open(t, { setup = true } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), 'awlib-test-'))
   const library = new Library(folder)
@@ -29,14 +29,13 @@ export function open(t, { setup = true } = {}) {
     if (!library.problem) library.store.close()
     rmSync(folder, { recursive: true, force: true })
   })
-  if (setup) api.session.setup({ schools: ['Bizim Lise', 'Öteki Lise'], name: 'Yönetici', password: 'parola' })
-  const [ours, theirs] = setup ? library.books.schools().map(school => school.id) : []
+  if (setup) api.session.setup({ school: 'Bizim Lise', name: 'Yönetici', password: 'parola' })
   const day = (month, date, hour = 10) => { clock.now = new Date(month < 9 ? 2027 : 2026, month - 1, date, hour) }
-  return { folder, library, api, call, picks, day, tick, ours, theirs }
+  return { folder, library, api, call, picks, day, tick }
 }
 
 export function addBook(lib, title, options = {}) {
-  return lib.library.books.create({ title, author: options.author ?? '', isbn: options.isbn ?? '' }, { schoolId: options.schoolId ?? lib.ours, barcode: options.barcode ?? '', shelfId: options.shelfId ?? null })
+  return lib.library.books.create({ title, author: options.author ?? '', isbn: options.isbn ?? '' }, { origin: options.origin ?? '', barcode: options.barcode ?? '', shelfId: options.shelfId ?? null })
 }
 
 export const addStudent = (lib, name, schoolNo, className = '9/A') => lib.library.members.create({ type: 'student', name, schoolNo, className })

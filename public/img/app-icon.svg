@@ -5,17 +5,16 @@
   <!-- Açık kitap -->
   <g stroke="#1f2937" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
     <path d="M256 112C206 72 130 62 52 78V414C130 398 206 408 256 448C306 408 382 398 460 414V78C382 62 306 72 256 112Z" fill="#f8fafc"/>
-    <path d="M256 112V448" fill="none"/>
   </g>
   <!-- Üstte A (mavi) sol sayfada, W (kırmızı) sağ sayfada: ailenin işareti -->
   <g stroke-width="19" stroke-linecap="round" stroke-linejoin="round" fill="none">
     <path d="M112 200L154 122L196 200M126 174H182" stroke="#2563eb"/>
     <path d="M306 122L329 200L358 144L387 200L410 122" stroke="#e11d48"/>
   </g>
-  <!-- Altta LIB -->
+  <!-- Altta, sayfa ortasında LIB -->
   <g stroke="#1f2937" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    <path d="M100 250V356H152"/>
-    <path d="M206 250V356"/>
-    <path d="M322 250V356H362A27 27 0 0 0 362 302H322M322 302H356A26 26 0 0 0 356 250H322"/>
+    <path d="M151 262V368H203"/>
+    <path d="M244 262V368"/>
+    <path d="M294 262V368H334A27 27 0 0 0 334 314H294M294 314H328A26 26 0 0 0 328 262H294"/>
   </g>
 </svg>

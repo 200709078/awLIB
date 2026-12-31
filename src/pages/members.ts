@@ -65,7 +65,7 @@ export async function openMember(id: number): Promise<void> {
         h('dl', { class: 'facts' }, facts.filter(([, value]) => value).flatMap(([name, value]) => [h('dt', {}, name!), h('dd', {}, value!)])),
         h('h3', {}, `Üzerindeki kitaplar (${copies.length})`),
         table([
-          { title: 'Kitap', cell: copy => copy.title }, { title: 'Barkod', cell: copy => copy.barcode }, { title: 'Okul', cell: copy => copy.school },
+          { title: 'Kitap', cell: copy => copy.title }, { title: 'Barkod', cell: copy => copy.barcode },
           { title: 'Son teslim', cell: copy => showDay(copy.loan!.dueOn) }, { title: '', cell: copy => copy.loan!.lateDays > 0 && badge(`${copy.loan!.lateDays} gün gecikti`, 'bad') },
         ], copies, { empty: 'Üzerinde kitap yok.' }),
         h('h3', {}, 'Ödünç geçmişi'), historyTable(history, 'member'))

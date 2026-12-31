@@ -1,6 +1,6 @@
 import { showDay } from '../../shared/dates'
 import { api, type Copy, type Member, type Standing } from '../api'
-import { app, badge, heading, MEMBER_TYPES, memberLine } from '../app'
+import { app, badge, heading, MEMBER_TYPES, memberLine, originText } from '../app'
 import { button, guard, h, later, showError, table, toast } from '../ui/dom'
 import { catchTyping, listenScanner } from '../ui/scan'
 import { newBook, openBook } from './books'
@@ -127,7 +127,7 @@ export function deskPage(): HTMLElement {
   // ---- Kitap ----
 
   const bookHead = (copy: Copy): HTMLElement => h('div', { class: 'desk__book' },
-    h('h2', {}, copy.title), h('p', {}, [copy.author, copy.school].filter(Boolean).join(' · ')),
+    h('h2', {}, copy.title), h('p', {}, [copy.author, originText(copy)].filter(Boolean).join(' · ')),
     h('p', { class: 'muted' }, `Barkod ${copy.barcode}`, copy.place && ` · Yeri: ${copy.place}`),
   )
 
@@ -137,7 +137,7 @@ export function deskPage(): HTMLElement {
       await reload(copy.id)
     }), ...buttons)
     if (copy.status !== 'active') {
-      card.replaceChildren(bookHead(copy), h('p', { class: 'warning warning--bad' }, copy.status === 'lost' ? 'Bu kitap kayıp olarak işaretli.' : 'Bu kitap kütüphaneden ayrılmış olarak işaretli.'),
+      card.replaceChildren(bookHead(copy), h('p', { class: 'warning warning--bad' }, copy.status === 'lost' ? 'Bu kitap kayıp olarak işaretli.' : copy.origin ? `Bu kitap geldiği yere geri gönderilmiş görünüyor (${copy.origin}).` : 'Bu kitap kütüphaneden ayrılmış olarak işaretli.'),
         tools(primary('Yeniden rafta say', async () => {
           await api.books.setStatus(copy.id, 'active')
           await reload(copy.id)
@@ -201,7 +201,7 @@ export function deskPage(): HTMLElement {
     if (copies.length > 0) {
       const why = by === 'barcode' ? 'Bu barkod birden çok kitapta var. Hangisi?' : by === 'isbn' ? 'Arka kapaktaki ISBN okundu. Hangi kopya? (Etiketindeki numaraya bakın.)' : `“${code}” için bulunanlar`
       card.replaceChildren(h('p', {}, why), h('div', { class: 'choices' }, copies.map(copy => h('button', { type: 'button', onclick: guard(() => show(copy)) },
-        h('strong', {}, copy.title), h('span', {}, [copy.author, copy.school].filter(Boolean).join(' · ')),
+        h('strong', {}, copy.title), h('span', {}, [copy.author, originText(copy)].filter(Boolean).join(' · ')),
         h('span', { class: 'muted' }, [copy.barcode, copy.place, copy.loan ? `${copy.loan.member} üzerinde` : ''].filter(Boolean).join(' · '))))))
       card.querySelector<HTMLElement>('.choices button')!.focus()
       return

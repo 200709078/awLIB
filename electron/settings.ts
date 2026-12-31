@@ -1,8 +1,11 @@
 import { LABEL_SHEETS, sheetProblem, type LabelSheet } from '../shared/labels.js'
+import { clean } from '../shared/text.js'
 import { UserError } from './errors.js'
 import type { Store } from './store.js'
 
 export interface Settings {
+  /** Printed on the labels. */
+  schoolName: string
   loanDays: number
   maxLoans: number
   loginRequired: boolean
@@ -15,6 +18,7 @@ export interface Settings {
 }
 
 const DEFAULTS: Settings = {
+  schoolName: '',
   loanDays: 15,
   maxLoans: 3,
   loginRequired: true,
@@ -46,6 +50,8 @@ const whole = (value: unknown, low: number, high: number): boolean => Number.isI
 
 export function saveSettings(store: Store, change: Partial<Settings>): Settings {
   const next = { ...readSettings(store), ...change }
+  next.schoolName = clean(next.schoolName)
+  if ('schoolName' in change && !next.schoolName) throw new UserError('Okulun adını yazın.')
   if (!whole(next.loanDays, 1, 365)) throw new UserError('Ödünç süresi 1 ile 365 gün arasında olmalı.')
   if (!whole(next.maxLoans, 1, 100)) throw new UserError('En çok kitap sayısı 1 ile 100 arasında olmalı.')
   if (!whole(next.lockMinutes, 0, 240)) throw new UserError('Kilit süresi 0 ile 240 dakika arasında olmalı.')

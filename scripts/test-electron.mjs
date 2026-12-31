@@ -61,7 +61,7 @@ try {
 
   // ---- Kurulum ----
   await box('Okulunuzun adı').fill('Atatürk Anadolu Lisesi')
-  await box('Kitapları olan öteki okul (varsa)').fill('Cumhuriyet Lisesi')
+  assert.equal(await page.getByText('öteki okul').count(), 0)
   await box('Yöneticinin adı').fill('Adem')
   await box('Parola', page).first().fill('parola')
   await box('Parola (yeniden)').fill('parola')
@@ -78,7 +78,7 @@ try {
   await page.getByText('Yedek alındı.').waitFor()
   assert.equal(readdirSync(usb).length, 1)
   await shot('02-yedekleme')
-  await button('Okullar ve raflar').click()
+  await button('Okul ve raflar').click()
   await box('Dolap adı ya da numarası').fill('3')
   await button('Dolabı ekle').click()
   await page.getByText('Dolap 3 / Raf 5').waitFor()
@@ -135,11 +135,21 @@ try {
   await button('Yeni kitap').click()
   await box('Kitap adı', dialog()).fill('ÇALIKUŞU')
   await box('Yazar', dialog()).fill('Reşat Nuri Güntekin')
-  await box('Ait olduğu okul', dialog()).selectOption({ label: 'Cumhuriyet Lisesi' })
+  await box('Nereden geldi (isteğe bağlı)', dialog()).fill('Cumhuriyet Lisesi')
   await button('Kaydet', dialog()).click()
   await button('Kopya olarak ekle').click()
   await page.getByText('Kaydedildi: Çalıkuşu (70000002)').waitFor()
   await button('Vazgeç', dialog()).click()
+
+  // ---- Başka yerden gelenler: toplu işaret ve geri alma ----
+  await button('Başka yerden gelenler').click()
+  await page.getByRole('cell', { name: '70000002' }).waitFor()
+  await button('Hepsi geri gönderildi').click()
+  await button('İşaretle').click()
+  await page.getByRole('cell', { name: 'Geri gönderildi' }).waitFor()
+  await shot('06b-gelenler')
+  await button('İşareti geri al').click()
+  await page.getByRole('cell', { name: 'Rafta' }).waitFor()
 
   // ---- İade: Enter göndermeyen okuyucu, klavyenin bozduğu harf ----
   await page.keyboard.press('F1')
@@ -197,7 +207,7 @@ try {
   await page.keyboard.press('F4')
   await page.getByText('Geciken kitap yok.').waitFor()
   await page.keyboard.press('F5')
-  await page.getByRole('cell', { name: 'Toplam' }).waitFor()
+  await page.getByRole('cell', { name: 'Toplam', exact: true }).waitFor()
   await box('Rapor').selectOption({ label: 'En çok okuyan öğrenciler' })
   await page.getByRole('cell', { name: 'Ayşe Şahin' }).waitFor()
   await shot('10-rapor')

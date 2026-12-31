@@ -1,29 +1,30 @@
 import { isbn13 } from '../../shared/text'
 import { api, ApiError, type BookDetail, type Copy } from '../api'
-import { app, confirmLoss, copyStatus, heading, shelfOptions } from '../app'
+import { app, confirmLoss, copyStatus, heading, originText, shelfOptions } from '../app'
 import { button, confirmDialog, field, formDialog, guard, h, later, openDialog, select, showError, table, toast } from '../ui/dom'
 import { openLabels } from '../ui/labels'
 import { historyTable } from './history'
 
-/** The last school and shelf chosen, so entering a shelf of books in a row is quick. */
-const last = { schoolId: 0, shelfId: 0 }
+/** The last origin and shelf given, so entering a shelf of books in a row is quick. */
+const last = { origin: '', shelfId: 0 }
 
-async function copyFields(copy: { barcode: string; schoolId: number; shelfId: number | null }) {
-  const [schools, shelves] = await Promise.all([api.books.schools(), shelfOptions()])
+async function copyFields(copy: { barcode: string; origin: string; shelfId: number | null }) {
+  const [origins, shelves] = await Promise.all([api.books.origins(), shelfOptions()])
   const barcode = h('input', { type: 'text', value: copy.barcode, autocomplete: 'off', placeholder: 'Boş bırakılırsa program numara verir' })
   // The reader's Enter must not save a half-filled form.
   barcode.addEventListener('keydown', event => {
     if (event.key === 'Enter') event.preventDefault()
   })
-  const school = select(schools.map(item => ({ value: item.id, label: item.name })), copy.schoolId || schools[0]!.id)
+  const origin = h('input', { type: 'text', value: copy.origin, autocomplete: 'off', list: 'origins', placeholder: 'Kitap bizimse boş bırakın' })
   const shelf = select(shelves, copy.shelfId ?? 0)
   return {
-    nodes: [h('div', { class: 'grid' }, field('Ait olduğu okul', school), field('Barkod', barcode), field('Yeri', shelf))],
+    nodes: [h('div', { class: 'grid' }, field('Barkod', barcode), field('Yeri', shelf), field('Nereden geldi (isteğe bağlı)', origin)),
+      h('datalist', { id: 'origins' }, origins.map(value => h('option', { value })))],
     barcode,
     read: () => {
-      last.schoolId = Number(school.value)
+      last.origin = origin.value
       last.shelfId = Number(shelf.value)
-      return { schoolId: last.schoolId, barcode: barcode.value, shelfId: last.shelfId || null }
+      return { origin: last.origin, barcode: barcode.value, shelfId: last.shelfId || null }
     },
   }
 }
@@ -53,7 +54,7 @@ async function bookFields(book: Partial<BookDetail['book']>) {
 /** The new book form; gives the new copy's id, or null. */
 export async function newBook(start: { barcode?: string; title?: string } = {}): Promise<number | null> {
   const book = await bookFields({ title: start.title ?? '', isbn: isbn13(start.barcode ?? '') })
-  const copy = await copyFields({ barcode: start.barcode ?? '', schoolId: last.schoolId, shelfId: last.shelfId })
+  const copy = await copyFields({ barcode: start.barcode ?? '', origin: last.origin, shelfId: last.shelfId })
   let made: number | null = null
   const save = async (): Promise<void> => {
     const input = copy.read()
@@ -81,7 +82,7 @@ async function editBook(book: BookDetail['book']): Promise<boolean> {
 }
 
 async function editCopy(bookId: number, copy: Copy | null): Promise<boolean> {
-  const fields = await copyFields(copy ?? { barcode: '', schoolId: last.schoolId, shelfId: last.shelfId })
+  const fields = await copyFields(copy ?? { barcode: '', origin: last.origin, shelfId: last.shelfId })
   return formDialog(copy ? 'Kopyayı düzenle' : 'Yeni kopya', fields.nodes, async () => {
     const input = fields.read()
     if (copy) await api.books.updateCopy(copy.id, { ...input, barcode: input.barcode || copy.barcode })
@@ -106,7 +107,7 @@ export async function openBook(bookId: number): Promise<void> {
         h('div', { class: 'card-title' }, h('h3', {}, copies.length > 1 ? `Kopyalar (${copies.length})` : 'Kopya'), h('div', { class: 'actions' }, button('Etiket bas', () => openLabels(copies)), button('Kopya ekle', after(() => editCopy(bookId, null))))),
         table<Copy>([
           { title: 'Barkod', cell: copy => copy.barcode },
-          { title: 'Okul', cell: copy => copy.school },
+          ...(copies.some(copy => copy.origin) ? [{ title: 'Nereden geldi', cell: (copy: Copy) => copy.origin }] : []),
           { title: 'Yeri', cell: copy => copy.place },
           { title: 'Durum', cell: copy => [copyStatus(copy), copy.loan ? ` ${copy.loan.member}` : ''] },
           {
@@ -148,9 +149,12 @@ export function booksPage(part = ''): HTMLElement {
   const count = h('span', { class: 'muted' })
   const filters = h('div', { class: 'row' })
   const labels = button('Etiket bas', () => openLabels([...selected.values()]))
-  let school: HTMLSelectElement
   let shelf: HTMLSelectElement
-  const status = select([{ value: '', label: 'Bütün durumlar' }, { value: 'in', label: 'Rafta' }, { value: 'out', label: 'Ödünçte' }, { value: 'lost', label: 'Kayıp' }, { value: 'withdrawn', label: 'Ayrılmış' }], part, { 'aria-label': 'Durum' })
+  const status = select([{ value: '', label: 'Bütün durumlar' }, { value: 'in', label: 'Rafta' }, { value: 'out', label: 'Ödünçte' }, { value: 'lost', label: 'Kayıp' }, { value: 'withdrawn', label: 'Ayrılmış / geri gönderilmiş' }], part, { 'aria-label': 'Durum' })
+
+  // Only there while the library holds books from elsewhere.
+  const origins = button('Başka yerden gelenler', () => app.go('books', 'origins'))
+  origins.hidden = true
 
   const showSelected = (): void => {
     labels.textContent = selected.size > 0 ? `Etiket bas (${selected.size})` : 'Etiket bas'
@@ -160,12 +164,13 @@ export function booksPage(part = ''): HTMLElement {
   const draw = async (): Promise<void> => {
     const mine = ++asked
     const rows = await api.books.list({
-      query: query.value, schoolId: Number(school.value), status: status.value as 'in',
+      query: query.value, status: status.value as 'in',
       shelfId: shelf.value === '-1' ? 'none' : Number(shelf.value),
     })
     if (mine !== asked) return
     for (const id of selected.keys()) if (!rows.some(row => row.id === id)) selected.delete(id)
     showSelected()
+    origins.hidden = (await api.books.origins()).length === 0
     count.textContent = `${rows.length} kitap`
     const boxes = new Map<number, HTMLInputElement>()
     const all = h('input', {
@@ -190,10 +195,9 @@ export function booksPage(part = ''): HTMLElement {
           return check
         },
       },
-      { title: 'Kitap adı', cell: copy => h('strong', {}, copy.title) },
+      { title: 'Kitap adı', cell: copy => [h('strong', {}, copy.title), copy.origin && h('div', { class: 'muted' }, originText(copy))] },
       { title: 'Yazar', cell: copy => copy.author },
       { title: 'Barkod', cell: copy => copy.barcode },
-      { title: 'Okul', cell: copy => copy.school },
       { title: 'Yeri', cell: copy => copy.place },
       { title: 'Durum', cell: copyStatus },
     ], rows, {
@@ -206,18 +210,17 @@ export function booksPage(part = ''): HTMLElement {
     box.querySelector('th')?.append(all)
   }
   const start = async (): Promise<void> => {
-    const [schools, shelves] = await Promise.all([api.books.schools(), shelfOptions('Bütün yerler')])
-    school = select([{ value: 0, label: 'Bütün okullar' }, ...schools.map(item => ({ value: item.id, label: item.name }))], 0, { 'aria-label': 'Okul' })
+    const shelves = await shelfOptions('Bütün yerler')
     shelf = select([...shelves, { value: -1, label: 'Yeri belirtilmemiş' }], 0, { 'aria-label': 'Yer' })
-    for (const control of [school, status, shelf]) control.addEventListener('change', () => draw().catch(showError))
+    for (const control of [status, shelf]) control.addEventListener('change', () => draw().catch(showError))
     query.addEventListener('input', later(() => draw().catch(showError)))
-    filters.append(query, school, status, shelf, count)
+    filters.append(query, status, shelf, count)
     await draw()
     query.focus()
   }
   start().catch(showError)
   showSelected()
-  return h('div', { class: 'page' }, heading('Kitaplar', button('Toplu yerleştirme', () => app.go('books', 'place')), button('Raf sayımı', () => app.go('books', 'count')), labels, button('Yeni kitap', async () => {
+  return h('div', { class: 'page' }, heading('Kitaplar', origins, button('Toplu yerleştirme', () => app.go('books', 'place')), button('Raf sayımı', () => app.go('books', 'count')), labels, button('Yeni kitap', async () => {
     // One after another until the form is closed without saving.
     while (await newBook()) await draw()
   }, { kind: 'primary' })), filters, box)

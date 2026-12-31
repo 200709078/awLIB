@@ -21,9 +21,14 @@ export const heading = (title: string, ...tools: (Node | false | null)[]): HTMLE
 
 export const badge = (text: string, kind: 'ok' | 'warn' | 'bad' | 'plain' = 'plain'): HTMLElement => h('span', { class: `badge badge--${kind}` }, text)
 
-export function copyStatus(copy: { status: string; loan: { member: string; className: string; dueOn: string; lateDays: number } | null }): HTMLElement {
+/** A copy that is out of the library: ours was set apart, one from elsewhere was sent back. */
+export const goneLabel = (copy: { origin: string }): string => (copy.origin ? 'Geri gönderildi' : 'Ayrılmış')
+
+export const originText = (copy: { origin: string }): string => (copy.origin ? `Geldiği yer: ${copy.origin}` : '')
+
+export function copyStatus(copy: { status: string; origin: string; loan: { member: string; className: string; dueOn: string; lateDays: number } | null }): HTMLElement {
   if (copy.status === 'lost') return badge('Kayıp', 'bad')
-  if (copy.status === 'withdrawn') return badge('Ayrılmış')
+  if (copy.status === 'withdrawn') return badge(goneLabel(copy))
   if (!copy.loan) return badge('Rafta', 'ok')
   return copy.loan.lateDays > 0 ? badge(`${copy.loan.lateDays} gün gecikti`, 'bad') : badge(`Ödünçte, ${showDay(copy.loan.dueOn)}`, 'warn')
 }

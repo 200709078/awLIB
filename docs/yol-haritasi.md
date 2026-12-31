@@ -105,7 +105,7 @@ Tek üye listesi; her üyenin türü vardır:
 
 ### Etiket basma (karar, 2026-12-30)
 
-- Barkodu olmayan kitaba program numara verir; iki okulun mevcut barkodlarıyla çakışmadığı denetlenir.
+- Barkodu olmayan kitaba program numara verir; kayıtlı barkodlarla çakışmadığı denetlenir.
 - Numara yalnız rakamdan oluşur: okuyucu klavye gibi yazdığı için harfler Türkçe klavyede bozulabilir (ör. I/ı).
 - Barkod türü Code 128. Etikette okul adı, kitap adı, barkod ve altında numarası bulunur.
 - Okuldaki yazıcı normal A4 yazıcı (kullanıcı, 2026-12-30). A4 etiket kâğıdına toplu basılır; etiket ölçüsü seçilir, yarım kalan kâğıtta kaçıncı etiketten
@@ -119,6 +119,21 @@ Tek üye listesi; her üyenin türü vardır:
 - Tek düğmeyle geri yükleme; öncesinde mevcut durum da yedeklenir.
 - Yedek dosyası Windows ve Pardus'ta aynıdır; Pardus'a geçiş yedek alıp geri yükleyerek yapılır.
 - Yedekler kişisel veri içerir. İnternete yedekleme ayrıca kararlaştırılacak.
+
+### Tek okul (karar, 2026-12-31; kodlandı)
+
+Bu bölüm, belgenin öteki yerlerindeki iki okullu ifadelerin yerine geçer.
+
+- İstek: program ikinci okul hiç yokmuş gibi çalışsın. İlk açılışta kitapları olan öteki okul sorulmasın; bu kitaplar 3-5 ay sonra geri gidecek. Okulun adını kitap
+  kaydederken not gibi bir alana yazmak yeterli.
+- Okul seçimi, okul süzgeçleri ve Ayarlar'daki okul listesi kalktı; okulun adı yalnız etiketler için durur. Her kopyada isteğe bağlı "Nereden geldi" alanı
+  olur; boşsa kitap bizimdir. Alan kitapta değil kopyada durur, çünkü aynı kitap iki okulda da bulunabilir.
+- Barkod: aynı numara, yalnız "Nereden geldi" bilgisi farklıysa iki kitapta olabilir; okutunca görevli seçer.
+- İade günü için "Başka yerden gelenler" listesi (Kitaplar ekranında, yalnız böyle kitap varken görünür): yazdırma,
+  Excel, toplu "geri gönderildi" işareti ve geri alma. Ödünçteki ve kayıp kitaplar işaretlenmez. Geri giden kitap
+  listelerden ve barkod aramasından çıkar, geçmişi kalır.
+- 0.1.0 ile oluşturulmuş kayıtlar açılışta kendiliğinden dönüşür: ikinci okulun kitaplarında okul adı "Nereden geldi"ye yazılır.
+- Simge: kitabın ortadaki katlama çizgisi kalktı, LIB ortalandı (kullanıcı isteği).
 
 ### İnternetten güncelleme (karar, 2026-12-30)
 
@@ -150,16 +165,16 @@ Solda menü, sağda seçilen ekran. Program **Ödünç / İade** ekranıyla aç�
   "Ödünç ver". Aynı üyeye peş peşe kitap okutulabilir.
 - **Kitap ödünçteyse:** kimde olduğu ve varsa gecikme günü gösterilir, "İade al".
 - **Barkod kayıtlı değilse:** "Yeni kitap ekle" önerilir; barkod hazır yazılı gelir.
-- **Barkod iki okulda da varsa:** iki kitap yan yana gösterilir, görevli seçer.
+- **Barkod iki kitapta varsa** (biri başka yerden gelmişse): iki kitap yan yana gösterilir, görevli seçer.
 - Üye bulunamazsa aynı yerden hızlı üye kaydı açılır (dışarıdan gelenler için).
 - Gecikme ve kitap sayısı uyarıları burada çıkar; engellemez.
 - Altta bugünkü işlemler; yanlış işlem "Geri al" ile düzeltilir.
 
 ### 2. Kitaplar
 
-- Liste: ad, yazar, barkod, okul, raf, durum (rafta / ödünçte / kayıp / ayrılmış). Arama; okula ve duruma göre süzme.
+- Liste: ad, yazar, barkod, raf, durum (rafta / ödünçte / kayıp / ayrılmış). Arama; duruma ve yere göre süzme.
 - Kitap kartı: bilgiler, kopyalar, ödünç geçmişi.
-- Alanlar: ad, yazar, yayınevi, basım yılı, ISBN, tür, yer (dolap / raf), ait olduğu okul, barkod, not. Zorunlu olanlar: ad, okul, barkod.
+- Alanlar: ad, yazar, yayınevi, basım yılı, ISBN, tür, yer (dolap / raf), nereden geldi, barkod, not. Zorunlu olan: ad (barkod boşsa program verir).
 - Ödünç geçmişi olan kitap silinmez; "kayıp" ya da "ayrılmış" yapılır.
 - Seçilen kitaplar için "Etiket bas".
 - "Toplu yerleştirme" ve "Raf sayımı" buradan açılır.
@@ -172,16 +187,16 @@ Solda menü, sağda seçilen ekran. Program **Ödünç / İade** ekranıyla aç�
 
 ### 4. Gecikenler
 
-- Üye, sınıf, kitap, kitabın okulu, son teslim, gecikme günü. Sınıfa göre süzme, yazdırma.
+- Üye, sınıf, kitap, son teslim, gecikme günü. Sınıfa göre süzme, yazdırma.
 
 ### 5. Raporlar
 
-- Okula göre kitap listesi ve sayılar, ödünçteki kitaplar, en çok okunan kitaplar, en çok okuyan öğrenciler ve sınıflar.
+- Kitap listesi ve sayılar, ödünçteki kitaplar, en çok okunan kitaplar, en çok okuyan öğrenciler ve sınıflar.
 - Yazdırma ve Excel'e aktarma.
 
 ### 6. Ayarlar
 
-- Ödünç süresi, en çok kitap sayısı, okul adları, dolap ve raf listesi.
+- Ödünç süresi, en çok kitap sayısı, okulun adı, dolap ve raf listesi.
 - Yedekleme: ikinci yedek yeri, "Şimdi yedekle", "Yedekten geri yükle", son yedeğin tarihi.
 - Kullanıcılar: ekleme, yetki, parola yenileme, pasife alma (yalnız yönetici).
 - Hakkında penceresi (aile kuralı).
@@ -233,6 +248,7 @@ Her adım kullanıcının açık onayıyla başlar; bitince denenir ve durulur.
 - [ ] İnternete yedekleme isteniyor mu?
 - [x] GitHub deposu (`200709078/awLIB`) herkese açıldı (2026-12-31).
 - [x] İlk sürüm (0.1.0) yayımlandı (2026-12-31).
+- [ ] 0.1.1 (tek okul, yeni simge) 2026-12-31'de yayımlandı; kurulu 0.1.0'dan program içi güncelleme denenecek.
 - [ ] Okuyucu kodu yazdıktan sonra Enter'a da basıyor mu (belgede alt satıra geçiyor mu)? İki durum da desteklenir.
 - [ ] Etiket kâğıdının ölçüsü (A4 sayfada kaç etiket).
 - [ ] Kütüphanede dolap ve raflar şimdi numaralı mı, kitaplar neye göre dizili?

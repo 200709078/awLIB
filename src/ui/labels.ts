@@ -6,7 +6,7 @@ import { printNode } from './print'
 
 const PADDING = 3
 
-function label(copy: Copy, sheet: LabelSheet, withPlace: boolean): { node: HTMLElement; tight: boolean } {
+function label(copy: Copy, sheet: LabelSheet, school: string, withPlace: boolean): { node: HTMLElement; tight: boolean } {
   const bars = code128Svg(copy.barcode)
   const space = sheet.width - 2 * PADDING
   // 0,33 mm is the usual width of a thin bar; readers have trouble below about 0,19 mm.
@@ -16,7 +16,7 @@ function label(copy: Copy, sheet: LabelSheet, withPlace: boolean): { node: HTMLE
   return {
     tight: !bars || module < 0.19,
     node: h('div', { class: 'label', style: `width: ${sheet.width}mm; height: ${sheet.height}mm; padding: 2mm ${PADDING}mm` },
-      h('div', { class: 'label__school' }, copy.school),
+      h('div', { class: 'label__school' }, copy.origin || school),
       h('div', { class: `label__title${sheet.height > 34 ? ' label__title--two' : ''}` }, copy.title),
       code,
       h('div', { class: 'label__number' }, copy.barcode, withPlace && copy.place ? ` · ${copy.place}` : '')),
@@ -24,7 +24,7 @@ function label(copy: Copy, sheet: LabelSheet, withPlace: boolean): { node: HTMLE
 }
 
 /** The sheets as pages; the first `skip` places of the first sheet stay empty. */
-export function labelPages(copies: Copy[], sheet: LabelSheet, skip: number, withPlace: boolean): { pages: HTMLElement; tight: string[] } {
+export function labelPages(copies: Copy[], sheet: LabelSheet, school: string, skip: number, withPlace: boolean): { pages: HTMLElement; tight: string[] } {
   const perPage = sheet.columns * sheet.rows
   const pages = h('div', { class: 'label-pages' })
   const tight: string[] = []
@@ -35,7 +35,7 @@ export function labelPages(copies: Copy[], sheet: LabelSheet, skip: number, with
       page = h('div', { class: 'label-page' })
       pages.append(page)
     }
-    const made = label(copy, sheet, withPlace)
+    const made = label(copy, sheet, school, withPlace)
     if (made.tight) tight.push(copy.barcode)
     made.node.style.left = `${sheet.left + (place % sheet.columns) * (sheet.width + sheet.gapX)}mm`
     made.node.style.top = `${sheet.top + Math.floor(place / sheet.columns) * (sheet.height + sheet.gapY)}mm`
@@ -81,7 +81,7 @@ export async function openLabels(copies: Copy[]): Promise<void> {
     map, info,
     h('p', { class: 'muted' }, 'Yazıcı penceresinde ölçek %100 (gerçek boyut) olmalı. Önce düz kâğıda basıp etiket kâğıdıyla üst üste tutarak deneyin.'),
     h('footer', { class: 'actions' }, button('Yazdır', () => {
-      const { pages, tight } = labelPages(copies, sheetOf(), skip, place.checked)
+      const { pages, tight } = labelPages(copies, sheetOf(), settings.schoolName, skip, place.checked)
       if (tight.length > 0) toast(`Bu etikete sığmayan ya da basılamayan numara var: ${tight.slice(0, 3).join(', ')}. Daha geniş etiket seçin.`, 'error')
       printNode(pages, 'size: A4 portrait; margin: 0')
     }, { kind: 'primary' })),

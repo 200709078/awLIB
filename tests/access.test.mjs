@@ -47,8 +47,8 @@ test('giriş zorunluluğu kapalıyken günlük iş adsız kaydedilir, ayarlar yi
 
 test('son yönetici kapatılamaz; kurtarma kodu parolayı yeniler ve bir kez geçer', async t => {
   const lib = open(t, { setup: false })
-  const { code } = await lib.call('session.setup', { schools: ['Okul'], name: 'Yönetici', password: 'parola' })
-  await assert.rejects(lib.call('session.setup', { schools: ['X'], name: 'Y', password: 'zzzz' }), /yapılmış/)
+  const { code } = await lib.call('session.setup', { school: 'Okul', name: 'Yönetici', password: 'parola' })
+  await assert.rejects(lib.call('session.setup', { school: 'X', name: 'Y', password: 'zzzz' }), /yapılmış/)
   const { id } = lib.library.user
   await assert.rejects(lib.call('settings.saveUser', id, { name: 'Yönetici', role: 'staff', active: true }), /yönetici/)
   await lib.call('session.logout')

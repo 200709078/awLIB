@@ -9,20 +9,19 @@ const password = (props = {}): HTMLInputElement => h('input', { type: 'password'
 
 export function setupPage(): HTMLElement {
   const own = h('input', { type: 'text', required: true })
-  const other = h('input', { type: 'text' })
   const name = h('input', { type: 'text', required: true, autocomplete: 'off' })
   const first = password({ minlength: 4 })
   const again = password()
   queueMicrotask(() => own.focus())
-  return frame('awLIB’e hoş geldiniz', h('p', { class: 'muted' }, 'Başlamak için okulu ve yönetici olacak kişiyi yazın. Hepsi sonra Ayarlar’dan değiştirilebilir.'), h('form', {
+  return frame('awLIB’e hoş geldiniz', h('p', { class: 'muted' }, 'Başlamak için okulun adını ve yönetici olacak kişiyi yazın. Hepsi sonra Ayarlar’dan değiştirilebilir.'), h('form', {
     class: 'form', onsubmit: guard(async () => {
       if (first.value !== again.value) throw new Error('Parolalar aynı değil.')
-      const { code } = await api.session.setup({ schools: [own.value, other.value], name: name.value, password: first.value })
+      const { code } = await api.session.setup({ school: own.value, name: name.value, password: first.value })
       await showRecoveryCode(code)
       await app.refresh()
       app.go('settings', 'backup')
     }),
-  }, field('Okulunuzun adı', own), field('Kitapları olan öteki okul (varsa)', other), field('Yöneticinin adı', name),
+  }, field('Okulunuzun adı', own), field('Yöneticinin adı', name),
   h('div', { class: 'grid' }, field('Parola', first, 'En az 4 karakter.'), field('Parola (yeniden)', again)), h('button', { type: 'submit', class: 'button button--primary' }, 'Başla')))
 }
 

@@ -33,5 +33,4 @@ export type Member = Awaited<ReturnType<typeof api.members.list>>[number]
 export type Standing = Awaited<ReturnType<typeof api.desk.standing>>
 export type BookDetail = Awaited<ReturnType<typeof api.books.get>>
 export type Shelf = Awaited<ReturnType<typeof api.books.shelves>>[number]
-export type School = Awaited<ReturnType<typeof api.books.schools>>[number]
 export type Settings = NonNullable<SessionState['settings']>

@@ -1,8 +1,9 @@
 import { addDays, dayOf, momentOf, schoolYearStart, showDay } from '../../shared/dates'
-import { api } from '../api'
-import { badge, heading } from '../app'
-import { button, field, fillSelect, guard, h, select, showError, table, toast } from '../ui/dom'
+import { api, type Copy } from '../api'
+import { app, badge, copyStatus, goneLabel, heading } from '../app'
+import { button, confirmDialog, field, fillSelect, guard, h, select, showError, table, toast } from '../ui/dom'
 import { printTable, type PrintTable } from '../ui/print'
+import { openBook } from './books'
 import { openMember } from './members'
 
 const output = (make: () => PrintTable): HTMLElement[] => [
@@ -21,10 +22,9 @@ export function overduePage(): HTMLElement {
   let rows: Row[] = []
   let shown: Row[] = []
   const className = h('select', { 'aria-label': 'Sınıf', onchange: () => draw() })
-  const school = h('select', { 'aria-label': 'Okul', onchange: () => draw() })
   const draw = (): void => {
     const kind = className.value
-    shown = rows.filter(row => (!kind || (kind === '-' ? row.loan!.className === '' : row.loan!.className === kind)) && (!school.value || row.school === school.value))
+    shown = rows.filter(row => !kind || (kind === '-' ? row.loan!.className === '' : row.loan!.className === kind))
     count.textContent = `${shown.length} kitap`
     box.replaceChildren(table<Row>([
       { title: 'Üye', cell: row => h('strong', {}, row.loan!.member) },
@@ -32,7 +32,6 @@ export function overduePage(): HTMLElement {
       { title: 'Telefon', cell: row => row.phone },
       { title: 'Kitap', cell: row => row.title },
       { title: 'Barkod', cell: row => row.barcode },
-      { title: 'Kitabın okulu', cell: row => row.school },
       { title: 'Son teslim', cell: row => showDay(row.loan!.dueOn) },
       { title: 'Gecikme', number: true, cell: row => badge(`${row.loan!.lateDays} gün`, 'bad') },
     ], shown, { empty: 'Geciken kitap yok.', onrow: guard(row => openMember(row.loan!.memberId)) }))
@@ -41,22 +40,21 @@ export function overduePage(): HTMLElement {
     rows = await api.reports.overdue()
     const classes = [...new Set(rows.map(row => row.loan!.className).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr', { numeric: true }))
     fillSelect(className, [{ value: '', label: 'Bütün üyeler' }, ...classes.map(value => ({ value, label: value })), { value: '-', label: 'Öğrenci olmayanlar' }], '')
-    fillSelect(school, [{ value: '', label: 'Bütün okullar' }, ...[...new Set(rows.map(row => row.school))].map(value => ({ value, label: value }))], '')
-    filters.append(className, school, count)
+    filters.append(className, count)
     draw()
   }
   start().catch(showError)
   // The printed list goes to class teachers, so the telephone stays on the screen only.
   const data = (): PrintTable => ({
     title: className.value && className.value !== '-' ? `Geciken kitaplar ${className.value}` : 'Geciken kitaplar',
-    columns: ['Üye', 'Sınıf', 'Kitap', 'Barkod', 'Kitabın okulu', 'Son teslim', 'Gecikme (gün)'],
-    rows: shown.map(row => [row.loan!.member, row.loan!.className, row.title, row.barcode, row.school, showDay(row.loan!.dueOn), row.loan!.lateDays]),
+    columns: ['Üye', 'Sınıf', 'Kitap', 'Barkod', 'Son teslim', 'Gecikme (gün)'],
+    rows: shown.map(row => [row.loan!.member, row.loan!.className, row.title, row.barcode, showDay(row.loan!.dueOn), row.loan!.lateDays]),
   })
   return h('div', { class: 'page' }, heading('Gecikenler', ...output(data)), filters, box)
 }
 
 const REPORTS = {
-  summary: 'Okullara göre sayılar',
+  summary: 'Kitap sayıları',
   list: 'Kitap listesi',
   out: 'Ödünçteki kitaplar',
   books: 'En çok okunan kitaplar',
@@ -74,7 +72,6 @@ export function reportsPage(): HTMLElement {
   const from = h('input', { type: 'date', value: schoolYearStart(today) })
   const to = h('input', { type: 'date', value: today })
   const dates = h('div', { class: 'row' }, field('Başlangıç', from), field('Bitiş', to))
-  const school = h('select', { 'aria-label': 'Okul' })
 
   let asked = 0
   const draw = async (): Promise<void> => {
@@ -83,21 +80,20 @@ export function reportsPage(): HTMLElement {
     const ranked = report === 'books' || report === 'students' || report === 'classes'
     period.hidden = !ranked
     dates.hidden = !ranked || period.value !== 'own'
-    school.hidden = report !== 'list' && report !== 'out'
     const title = REPORTS[report]
     let next: PrintTable
     if (report === 'summary') {
-      const rows = await api.reports.summary()
-      const total = (key: 'titles' | 'copies' | 'available' | 'out' | 'lost' | 'withdrawn'): number => rows.reduce((sum, row) => sum + row[key], 0)
-      const line = (name: string, value: (key: 'copies' | 'available' | 'out' | 'lost' | 'withdrawn') => number): (string | number)[] => [name, value('copies'), value('available'), value('out'), value('lost'), value('withdrawn')]
-      next = { title, columns: ['Okul', 'Kitap', 'Rafta', 'Ödünçte', 'Kayıp', 'Ayrılmış'], rows: [...rows.map(row => line(row.school, key => row[key])), ...(rows.length > 1 ? [line('Toplam', total)] : [])] }
+      const sum = await api.reports.summary()
+      const rows: [string, number][] = [['Rafta', sum.available], ['Ödünçte', sum.out], ['Kayıp', sum.lost], ['Ayrılmış', sum.withdrawn], ['Toplam', sum.copies], ['Farklı kitap adı', sum.titles]]
+      if (sum.borrowed > 0) rows.push(['Toplamın içinde başka yerden gelen', sum.borrowed])
+      if (sum.sentBack > 0) rows.push(['Geldiği yere geri gönderilen (toplamda yok)', sum.sentBack])
+      next = { title, columns: ['Durum', 'Kitap'], rows }
     } else if (report === 'list' || report === 'out') {
-      const rows = await api.books.list({ schoolId: Number(school.value), status: report === 'out' ? 'out' : '' })
+      const rows = await api.books.list({ status: report === 'out' ? 'out' : '' })
       const states = { active: 'Rafta', lost: 'Kayıp', withdrawn: 'Ayrılmış' }
       next = report === 'out'
-        ? { title, columns: ['Kitap', 'Barkod', 'Kitabın okulu', 'Üye', 'Sınıf', 'Son teslim'], rows: rows.map(row => [row.title, row.barcode, row.school, row.loan!.member, row.loan!.className, showDay(row.loan!.dueOn)]) }
-        : { title, columns: ['Kitap', 'Yazar', 'Tür', 'Barkod', 'Okul', 'Yeri', 'Durum'], rows: rows.map(row => [row.title, row.author, row.genre, row.barcode, row.school, row.place, row.loan ? 'Ödünçte' : states[row.status]]) }
-      if (school.value !== '0') next.note = school.selectedOptions[0]!.text
+        ? { title, columns: ['Kitap', 'Barkod', 'Üye', 'Sınıf', 'Son teslim'], rows: rows.map(row => [row.title, row.barcode, row.loan!.member, row.loan!.className, showDay(row.loan!.dueOn)]) }
+        : { title, columns: ['Kitap', 'Yazar', 'Tür', 'Barkod', 'Yeri', 'Durum'], rows: rows.map(row => [row.title, row.author, row.genre, row.barcode, row.place, row.loan ? 'Ödünçte' : states[row.status]]) }
     } else {
       const range = { year: [schoolYearStart(today), today], month: [addDays(today, -29), today], all: ['2000-01-01', today], own: [from.value, to.value] }[period.value]!
       if (!range[0] || !range[1] || range[0] > range[1]) throw new Error('Başlangıç günü bitişten sonra olamaz.')
@@ -113,10 +109,74 @@ export function reportsPage(): HTMLElement {
     box.replaceChildren(data.note ? h('p', { class: 'muted' }, data.note) : '', table(data.columns.map((title, index) => ({ title, number: typeof data.rows[0]?.[index] === 'number', cell: (row: (string | number)[]) => row[index]! })), data.rows))
   }
   const start = async (): Promise<void> => {
-    fillSelect(school, [{ value: 0, label: 'Bütün okullar' }, ...(await api.books.schools()).map(item => ({ value: item.id, label: item.name }))], 0)
-    for (const control of [kind, period, from, to, school]) control.addEventListener('change', () => draw().catch(showError))
+    for (const control of [kind, period, from, to]) control.addEventListener('change', () => draw().catch(showError))
     await draw()
   }
   start().catch(showError)
-  return h('div', { class: 'page' }, heading('Raporlar', ...output(() => data)), h('div', { class: 'row' }, kind, period, school, dates), box)
+  return h('div', { class: 'page' }, heading('Raporlar', ...output(() => data)), h('div', { class: 'row' }, kind, period, dates), box)
+}
+
+/** Books from elsewhere: a list to hand over with them, and one step to mark them as sent back. */
+export function originsPage(): HTMLElement {
+  const box = h('section', {})
+  const count = h('span', { class: 'muted' })
+  const origin = h('select', { 'aria-label': 'Nereden geldi' })
+  let rows: Copy[] = []
+  let marked: number[] = []
+  const undo = button('İşareti geri al', async () => {
+    await api.books.undoSendBack(marked)
+    marked = []
+    await draw()
+    toast('İşaret geri alındı.')
+  })
+  const send = button('Hepsi geri gönderildi', async () => {
+    const ready = rows.filter(copy => copy.status === 'active' && !copy.loan).length
+    const out = rows.filter(copy => copy.loan).length
+    const lost = rows.filter(copy => copy.status === 'lost').length
+    const rest = [out > 0 && `ödünçteki ${out} kitap`, lost > 0 && `kayıp ${lost} kitap`].filter(Boolean).join(' ve ')
+    if (!await confirmDialog('Geri gönderildi', `${origin.value}: raftaki ${ready} kitap geri gönderildi olarak işaretlensin mi? Kitap listesinden çıkarlar, geçmişleri kalır.${rest ? ` İşaretlenmeyecek: ${rest}.` : ''}`, 'İşaretle')) return
+    marked = await api.books.sendBack(origin.value)
+    await draw()
+    toast(`${marked.length} kitap geri gönderildi olarak işaretlendi.`)
+  }, { kind: 'primary' })
+  const draw = async (): Promise<void> => {
+    rows = origin.value ? await api.books.fromOrigin(origin.value) : []
+    const out = rows.filter(copy => copy.loan).length
+    count.textContent = `${rows.length} kitap${out > 0 ? `, ${out} tanesi ödünçte` : ''}`
+    undo.hidden = marked.length === 0
+    send.disabled = !rows.some(copy => copy.status === 'active' && !copy.loan)
+    box.replaceChildren(table<Copy>([
+      { title: 'Kitap', cell: copy => h('strong', {}, copy.title) },
+      { title: 'Yazar', cell: copy => copy.author },
+      { title: 'Barkod', cell: copy => copy.barcode },
+      { title: 'Yeri', cell: copy => copy.place },
+      { title: 'Durum', cell: copyStatus },
+      { title: 'Üye', cell: copy => copy.loan?.member ?? '' },
+    ], rows, {
+      empty: 'Başka yerden gelen kitap yok.',
+      onrow: guard(async copy => {
+        await openBook(copy.bookId)
+        await fill()
+      }),
+    }))
+  }
+  // A card may have changed or emptied an origin.
+  const fill = async (): Promise<void> => {
+    const chosen = origin.value
+    const names = await api.books.origins()
+    fillSelect(origin, names.map(value => ({ value, label: value })), names.includes(chosen) ? chosen : names[0] ?? '')
+    await draw()
+  }
+  origin.addEventListener('change', () => {
+    marked = []
+    draw().catch(showError)
+  })
+  fill().catch(showError)
+  // Handed over with the books, so it names no borrower.
+  const data = (): PrintTable => ({
+    title: `Geri gidecek kitaplar ${origin.value}`.trim(),
+    columns: ['Kitap', 'Yazar', 'Barkod', 'Durum'],
+    rows: rows.map(copy => [copy.title, copy.author, copy.barcode, copy.loan ? 'Ödünçte' : { active: 'Rafta', lost: 'Kayıp', withdrawn: goneLabel(copy) }[copy.status]]),
+  })
+  return h('div', { class: 'page' }, heading('Başka yerden gelenler', button('Kitaplar', () => app.go('books')), ...output(data), undo, send), h('div', { class: 'row' }, origin, count), box)
 }

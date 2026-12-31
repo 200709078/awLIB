@@ -15,7 +15,8 @@ export interface BookInput {
   genre?: string
   note?: string
 }
-export interface CopyInput { schoolId: number; barcode?: string; shelfId?: number | null }
+/** `origin`: where a book that is not ours came from; empty for our own. */
+export interface CopyInput { origin?: string; barcode?: string; shelfId?: number | null }
 
 export interface Copy {
   id: number
@@ -25,15 +26,13 @@ export interface Copy {
   isbn: string
   genre: string
   barcode: string
-  schoolId: number
-  school: string
+  origin: string
   shelfId: number | null
   place: string
   status: CopyStatus
   loan: { id: number; memberId: number; member: string; className: string; loanedAt: string; dueOn: string; lateDays: number } | null
 }
 
-export interface School { id: number; name: string; copies: number }
 export interface Shelf { id: number; cabinet: string; shelf: string; label: string; copies: number }
 export interface HistoryRow {
   id: number
@@ -55,12 +54,11 @@ export interface HistoryRow {
 export const placeLabel = (cabinet: string | null, shelf: string | null): string => (cabinet === null ? '' : `Dolap ${cabinet} / Raf ${shelf}`)
 
 const COPY_SQL = `
-  SELECT c.id, c.book_id AS bookId, b.title, b.author, b.isbn, b.genre, b.search, c.barcode, c.school_id AS schoolId, s.name AS school,
+  SELECT c.id, c.book_id AS bookId, b.title, b.author, b.isbn, b.genre, b.search, c.barcode, c.origin,
     c.shelf_id AS shelfId, h.cabinet, h.shelf, c.status,
     l.id AS loanId, l.member_id AS memberId, m.name AS member, m.class_name AS className, l.loaned_at AS loanedAt, l.due_on AS dueOn
   FROM copies c
   JOIN books b ON b.id = c.book_id
-  JOIN schools s ON s.id = c.school_id
   LEFT JOIN shelves h ON h.id = c.shelf_id
   LEFT JOIN loans l ON l.copy_id = c.id AND l.returned_at IS NULL AND l.cancelled_at IS NULL
   LEFT JOIN members m ON m.id = l.member_id`
@@ -96,18 +94,19 @@ export class Books {
     return copy
   }
 
-  list(filter: { query?: string; schoolId?: number; status?: 'in' | 'out' | 'lost' | 'withdrawn' | ''; shelfId?: number | 'none' } = {}): Copy[] {
+  /** Copies sent back to where they came from appear only when "withdrawn" is asked for. */
+  list(filter: { query?: string; status?: 'in' | 'out' | 'lost' | 'withdrawn' | ''; shelfId?: number | 'none' } = {}): Copy[] {
     const words = fold(filter.query ?? '').split(' ').filter(Boolean)
     const key = barcodeKey(filter.query ?? '')
     return this.#store.all<CopyRow>(COPY_SQL)
       .filter(row => {
-        if (filter.schoolId && row.schoolId !== filter.schoolId) return false
         if (filter.shelfId === 'none' ? row.shelfId !== null : filter.shelfId && row.shelfId !== filter.shelfId) return false
         if (filter.status) {
           const status = row.status !== 'active' ? row.status : row.loanId === null ? 'in' : 'out'
           if (status !== filter.status) return false
-        }
-        return words.every(word => row.search.includes(word)) || (key !== '' && barcodeKey(row.barcode).startsWith(key))
+        } else if (row.status === 'withdrawn' && row.origin) return false
+        const search = `${row.search} ${fold(row.origin)}`
+        return words.every(word => search.includes(word)) || (key !== '' && barcodeKey(row.barcode).startsWith(key))
       })
       .map(row => this.#copy(row))
       .sort((a, b) => compareText(a.title, b.title) || compareText(a.barcode, b.barcode))
@@ -117,11 +116,16 @@ export class Books {
   find(code: string): { by: 'barcode' | 'isbn' | 'text' | 'none'; copies: Copy[] } {
     const text = clean(code)
     if (!text) return { by: 'none', copies: [] }
-    const byBarcode = this.copies('c.barcode_key = ?', barcodeKey(text))
+    // A copy that left the library must not make every reading of its number a question.
+    const present = (copies: Copy[]): Copy[] => {
+      const here = copies.filter(copy => copy.status !== 'withdrawn')
+      return here.length > 0 ? here : copies
+    }
+    const byBarcode = present(this.copies('c.barcode_key = ?', barcodeKey(text)))
     if (byBarcode.length > 0) return { by: 'barcode', copies: byBarcode }
     const isbn = isbn13(text)
     if (isbn) {
-      const byIsbn = this.copies('b.isbn = ?', isbn)
+      const byIsbn = present(this.copies('b.isbn = ?', isbn))
       return { by: byIsbn.length > 0 ? 'isbn' : 'none', copies: byIsbn }
     }
     if (!/\p{L}{2}/u.test(text)) return { by: 'none', copies: [] }
@@ -188,13 +192,14 @@ export class Books {
     this.#store.tx(() => this.#store.update('copies', copyId, this.#copyFields(input, copyId)))
   }
 
-  #copyFields(input: CopyInput, id = 0): { school_id: number; barcode: string; barcode_key: string; shelf_id: number | null } {
-    if (!this.#store.get('SELECT 1 FROM schools WHERE id = ?', input.schoolId ?? 0)) throw new UserError('Kitabın ait olduğu okulu seçin.')
+  #copyFields(input: CopyInput, id = 0): { origin: string; barcode: string; barcode_key: string; shelf_id: number | null } {
+    const written = clean(input.origin)
+    const origin = this.origins().find(name => fold(name) === fold(written)) ?? written
     const barcode = clean(input.barcode) || this.#nextBarcode()
     const key = barcodeKey(barcode)
-    const other = this.copies('c.barcode_key = ? AND c.school_id = ? AND c.id <> ?', key, input.schoolId, id)[0]
-    if (other) throw new UserError(`${barcode} numarası bu okulun başka bir kitabında: ${other.title}`)
-    return { school_id: input.schoolId, barcode, barcode_key: key, shelf_id: input.shelfId || null }
+    const other = this.copies('c.barcode_key = ? AND c.origin = ? AND c.id <> ?', key, origin, id)[0]
+    if (other) throw new UserError(`${barcode} numarası başka bir kitapta: ${other.title}.${origin ? '' : ' Bu kitap başka yerden geldiyse “Nereden geldi” kutusunu doldurun.'}`)
+    return { origin, barcode, barcode_key: key, shelf_id: input.shelfId || null }
   }
 
   /** Eight digits, so the bars are short and a Turkish keyboard cannot change them; never a number in use. */
@@ -230,26 +235,30 @@ export class Books {
     })
   }
 
-  // ---- Okullar ----
+  // ---- Başka yerden gelenler ----
 
-  schools(): School[] {
-    return this.#store.all('SELECT s.id, s.name, (SELECT count(*) FROM copies c WHERE c.school_id = s.id) AS copies FROM schools s ORDER BY s.id')
+  origins(): string[] {
+    return this.#store.all<{ origin: string }>(`SELECT DISTINCT origin FROM copies WHERE origin <> ''`).map(row => row.origin).sort(compareText)
   }
 
-  saveSchool(id: number | null, value: string): number {
-    const name = clean(value)
-    if (!name) throw new UserError('Okul adı boş olamaz.')
-    if (this.schools().some(school => school.id !== id && fold(school.name) === fold(name))) throw new UserError('Bu adla bir okul var.')
-    if (id === null) return this.#store.insert('schools', { name }, false)
-    this.#store.update('schools', id, { name })
-    return id
+  /** Every copy that came from a place, the ones sent back included. */
+  fromOrigin(origin: string): Copy[] {
+    return this.copies('c.origin = ?', origin).sort((a, b) => compareText(a.title, b.title) || compareText(a.barcode, b.barcode))
   }
 
-  removeSchool(id: number): void {
-    const schools = this.schools()
-    if (schools.find(school => school.id === id)?.copies) throw new UserError('Kitabı olan okul silinmez.')
-    if (schools.length < 2) throw new UserError('En az bir okul kalmalı.')
-    this.#store.run('DELETE FROM schools WHERE id = ?', id)
+  /** Marks the copies of a place as sent back, except the lent and lost ones; gives the marked ids, for undoing. */
+  sendBack(origin: string): number[] {
+    if (!clean(origin)) throw new UserError('Kitapların nereden geldiğini seçin.')
+    const ids = this.fromOrigin(origin).filter(copy => copy.status === 'active' && !copy.loan).map(copy => copy.id)
+    if (ids.length === 0) throw new UserError('Geri gönderilecek kitap yok.')
+    this.#store.tx(() => { for (const id of ids) this.#store.update('copies', id, { status: 'withdrawn' }) })
+    return ids
+  }
+
+  undoSendBack(ids: number[]): void {
+    this.#store.tx(() => {
+      for (const id of ids) if (this.copy(id).status === 'withdrawn') this.#store.update('copies', id, { status: 'active' })
+    })
   }
 
   // ---- Dolaplar ve raflar ----
@@ -314,14 +323,15 @@ export class Books {
       .sort((a, b) => b.loan!.lateDays - a.loan!.lateDays || compareText(a.loan!.className, b.loan!.className) || compareText(a.loan!.member, b.loan!.member))
   }
 
-  summary(): { school: string; titles: number; copies: number; available: number; out: number; lost: number; withdrawn: number }[] {
-    return this.#store.all(`
-      SELECT s.name AS school, count(DISTINCT c.book_id) AS titles, count(c.id) AS copies,
+  /** Counts by state; copies sent back are no longer the library's and stay out of `copies`. */
+  summary(): { titles: number; copies: number; available: number; out: number; lost: number; withdrawn: number; borrowed: number; sentBack: number } {
+    const gone = `(c.status = 'withdrawn' AND c.origin <> '')`
+    return this.#store.get(`
+      SELECT count(DISTINCT CASE WHEN NOT ${gone} THEN c.book_id END) AS titles, coalesce(sum(NOT ${gone}), 0) AS copies,
         coalesce(sum(c.status = 'active' AND l.id IS NULL), 0) AS available, count(l.id) AS out,
-        coalesce(sum(c.status = 'lost'), 0) AS lost, coalesce(sum(c.status = 'withdrawn'), 0) AS withdrawn
-      FROM schools s LEFT JOIN copies c ON c.school_id = s.id
-      LEFT JOIN loans l ON l.copy_id = c.id AND l.returned_at IS NULL AND l.cancelled_at IS NULL
-      GROUP BY s.id ORDER BY s.id`)
+        coalesce(sum(c.status = 'lost'), 0) AS lost, coalesce(sum(c.status = 'withdrawn' AND c.origin = ''), 0) AS withdrawn,
+        coalesce(sum(c.origin <> '' AND NOT ${gone}), 0) AS borrowed, coalesce(sum(${gone}), 0) AS sentBack
+      FROM copies c LEFT JOIN loans l ON l.copy_id = c.id AND l.returned_at IS NULL AND l.cancelled_at IS NULL`)!
   }
 
   /** Most read books, and the members and classes that read most, between two days (both included). */

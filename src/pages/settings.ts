@@ -71,23 +71,13 @@ const loanPart: Part = async () => {
 }
 
 const placesPart: Part = async redraw => {
-  const [schools, shelves] = await Promise.all([api.books.schools(), api.books.shelves()])
-  const editSchool = (id: number | null, value = '') => async (): Promise<void> => {
-    const name = h('input', { type: 'text', value, required: true })
-    if (await formDialog(id === null ? 'Okul ekle' : 'Okulun adı', [field('Okulun adı', name)], () => api.settings.saveSchool(id, name.value))) await redraw()
-  }
+  const shelves = await api.books.shelves()
+  const school = h('input', { type: 'text', value: app.state.settings!.schoolName, required: true, autocomplete: 'off' })
   const cabinet = h('input', { type: 'text', required: true, placeholder: '3' })
   const count = number(5, 1, 50)
   return [
-    section('Okullar', h('p', { class: 'muted' }, 'Her kitap bir okula aittir; listeler ve raporlar okula göre ayrılabilir.'), table([
-      { title: 'Okul', cell: school => school.name }, { title: 'Kitap', cell: school => school.copies, number: true },
-      {
-        title: '', number: true, cell: school => h('div', { class: 'actions' }, button('Adını değiştir', editSchool(school.id, school.name), { kind: 'plain' }), school.copies === 0 && button('Sil', async () => {
-          await api.settings.removeSchool(school.id)
-          await redraw()
-        }, { kind: 'plain' })),
-      },
-    ], schools), h('footer', { class: 'actions' }, button('Okul ekle', editSchool(null)))),
+    section('Okul', h('form', { class: 'form', onsubmit: guard(() => save({ schoolName: school.value })) },
+      field('Okulun adı', school, 'Barkod etiketlerinde yazar.'), h('footer', { class: 'actions' }, h('button', { type: 'submit', class: 'button' }, 'Kaydet')))),
     section('Dolaplar ve raflar',
       h('form', {
         class: 'row row--end', onsubmit: guard(async () => {
@@ -200,7 +190,7 @@ const programPart: Part = async () => [
 
 const PARTS: Record<string, { title: string; admin: boolean; part: Part }> = {
   loans: { title: 'Ödünç', admin: true, part: loanPart },
-  places: { title: 'Okullar ve raflar', admin: true, part: placesPart },
+  places: { title: 'Okul ve raflar', admin: true, part: placesPart },
   users: { title: 'Kullanıcılar', admin: true, part: usersPart },
   backup: { title: 'Yedekleme', admin: true, part: backupPart },
   labels: { title: 'Etiket', admin: true, part: labelPart },
