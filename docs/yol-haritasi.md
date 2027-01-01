@@ -282,10 +282,9 @@ Her adım kullanıcının açık onayıyla başlar; bitince denenir ve durulur.
   basım yılı 684 kitapta var. Raf girilmedi. Alınmayan tek satır: S. No 1974 (barkodu 548 ile aynı).
 - [ ] Okuldaki bilgisayar bu bilgisayarın yedeğinden kurulacak (kullanıcı, 2027-01-01). Geri yükleme boş bir kütüphanede denendi.
 - [ ] 4140 kitabın hepsi bu okulda mı, etiketlerdeki barkodlar listeyle aynı mı: 10-15 kitap okutularak bakılacak.
-- [x] Listelerde alt satırlara inerken sayfa başlığı, düğmeler, süzgeçler ve sütun adları sabit kalır (istek 2027-01-01, kodlandı,
-  yayımlanmadı): kitaplar, üyeler, gecikenler, raporlar, başka yerden gelenler, toplu kayıt, raf sayımı,
+- [x] Listelerde alt satırlara inerken sayfa başlığı, düğmeler, süzgeçler ve sütun adları sabit kalır (istek 2027-01-01, kodlandı): kitaplar, üyeler, gecikenler, raporlar, başka yerden gelenler, toplu kayıt, raf sayımı,
   bugünkü işlemler, ayarlar. Pencerelerdeki uzun listelerde (ödünç geçmişi, Excel önizlemesi) sütun adları sabit kalır.
-- [x] Altı özellik kodlandı (onay 2027-01-01, yayımlanmadı; veritabanı şeması 4):
+- [x] Altı özellik kodlandı (onay 2027-01-01; veritabanı şeması 4):
   - **Sırt etiketi:** Dewey, yazarın soyadından üç harf, kitap adının ilk harfi. "Etiket bas" penceresinden seçilir, kâğıdı
     ayarlardadır (varsayılan 65'lik). Yazarı boş ya da "Anonim" olan kitapta kitap adının üç harfi yazılır.
   - **Topluca değiştir:** seçili kitaplara birden raf ve/veya Dewey; dolu Dewey istenirse korunur; son değişiklik geri alınır.
@@ -300,13 +299,14 @@ Her adım kullanıcının açık onayıyla başlar; bitince denenir ve durulur.
   `web/katalog/` (HTML, JS ve tek PHP ucu), `npm run katalog` ile yüklenir. Program kapanırken ve "Şimdi güncelle" ile
   güncellenir (Ayarlar → Web kataloğu). Anahtar yalnız o bilgisayarda durur, yedeğe girmez; böylece kataloğu tek bilgisayar günceller.
 - [x] Katalog için QR kod yazdırma (istek 2027-01-01): Ayarlar → Web kataloğu; A4 afiş, yarım sayfa, küçük kart; başlığı değişir.
-- [x] Kitap ayrıntısı ve kapak görseli (istek ve onay 2027-01-01; veritabanı şeması 5, program yayımlanmadı):
+- [x] Kitap ayrıntısı ve kapak görseli (istek ve onay 2027-01-01; veritabanı şeması 5):
   - **Katalogda ayrıntı:** kitaba dokununca yer, kopya, yayınevi, yıl, ISBN; bu yazarın diğer kitapları ve aynı konudakiler.
     Telefonun geri tuşu önceki kitaba, sonra listeye döner.
   - **Kapak:** Ayarlar → Web kataloğu → "Kapakları getir" ISBN'i olan kitapların kapağını Open Library'den alır (yalnız ISBN gider);
     kitap kartında "Kapak ekle" ile dosyadan ya da Ctrl+V ile elle konur. Bulunmayan bir daha sorulmaz. Yeni kitabınki kendiliğinden aranır.
   - **Kapağı olmayan** kitap konusunun renginde, adı yazan sade bir kapakla görünür (listede baş harfiyle).
   - Kapaklar veritabanında ve yedekte durur; kataloğa yalnız eksik olanlar gider, kaldırılan kapak siteden de silinir.
+- [x] **0.2.0 yayımlandı** (kullanıcı izni 2027-01-01): yukarıdakilerin hepsi; Windows ve Linux paketleri GitHub'da. Projelerim kaydının SQL'i hazır.
 - [ ] Okuldaki bilgisayarda Ayarlar → Web kataloğu'na anahtar yazılacak (`.local/katalog-anahtar.txt`, depoya girmez).
 - [x] Dewey listesi: okuldaki pano değil, gerçek Dewey sınıflandırması kullanılacak (kullanıcı, 2026-12-31).
 - [x] Dewey'in Türkiye uygulaması kullanılıyor (onay 2026-12-31). Fark: Türkçe edebiyat Türkiye'de 810, özgünde 894.35; Türk
