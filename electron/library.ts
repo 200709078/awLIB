@@ -3,7 +3,7 @@ import path from 'node:path'
 import { Backups, checkBackup } from './backup.js'
 import { BookList } from './booklist.js'
 import { Books } from './books.js'
-import { Catalog, type CatalogPack, catalogPack, type PostFile } from './catalog.js'
+import { Catalog, type CatalogPack, type PostFile, readLink, writeLink } from './catalog.js'
 import { Covers } from './covers.js'
 import { UserError } from './errors.js'
 import { Intake } from './intake.js'
@@ -107,6 +107,8 @@ export class Library {
     const aside = `${this.file}.once`
     rmSync(incoming, { force: true })
     this.#copy(source, incoming)
+    // The key may have been renewed after the backup was taken; the computer that updates the catalogue keeps its own.
+    const link = !wasBroken && this.catalog.state(this.store).active ? readLink(this.store) : null
     if (!wasBroken) {
       this.backups.safety(this.store)
       if (this.user) this.users.logout(this.user.id)
@@ -127,6 +129,7 @@ export class Library {
       throw new UserError(`Yedek açılamadı, eski kayıtlar geri kondu. ${problem}`)
     }
     if (!wasBroken) for (const end of ['-wal', '-shm', '']) rmSync(kept + end, { force: true })
+    if (link) writeLink(this.store, link)
   }
 
   #copy(source: string, target: string): void {
@@ -135,8 +138,14 @@ export class Library {
   }
 
   /** Sends the web catalogue now; gives how many books it has. */
-  sendCatalog(): Promise<number> {
-    return this.catalog.send(catalogPack(this.store, this.books, this.covers))
+  async sendCatalog(): Promise<number> {
+    return this.catalog.send(this.catalog.pack(this.store, this.books, this.covers))
+  }
+
+  /** A new key for the catalogue, and a backup that has it. */
+  async renewCatalogKey(): Promise<void> {
+    await this.catalog.renew(this.store)
+    this.backup()
   }
 
   /** Closes the library and gives the catalogue that still has to be sent, if any: the records are safe before the internet is waited for. */

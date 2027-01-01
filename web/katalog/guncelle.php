@@ -2,7 +2,7 @@
 // Web kataloğunun güncelleme ucu: awLIB'in gönderdiği kitap listesini denetler ve katalog.json olarak yazar; ardından
 // sunucuda olmayan kapak görsellerini alır (kapak/<içeriğin özeti>.jpg). Listede artık olmayan kapak silinir.
 // İstek: POST, gövde gzip'lenmiş JSON, başlık X-Katalog-Anahtar. Anahtarın kendisi sunucuda durmaz, yalnız özeti
-// (ayar.php). Yanıt: {"books": sayı, "missing": [kapak adları]}, {"covers": sayı} ya da {"error": "neden"}.
+// (ayar.php). Yanıt: {"books": sayı, "missing": [kapak adları]}, {"covers": sayı}, {"key": true} ya da {"error": "neden"}.
 
 declare(strict_types=1);
 
@@ -43,6 +43,15 @@ function put(string $target, string $content): bool
     if (@file_put_contents($partial, $content) === strlen($content) && @rename($partial, $target)) return true;
     @unlink($partial);
     return false;
+}
+
+// Anahtar yenileme: eski anahtarla gelen program yenisinin özetini verir; bundan sonra yalnız yenisi geçer.
+if (is_array($data) && ($data['version'] ?? null) === 2 && array_key_exists('key_hash', $data)) {
+    $next = $data['key_hash'];
+    if (!is_string($next) || !preg_match('/^[0-9a-f]{64}$/D', $next)) answer(422, ['error' => 'key_hash']);
+    if (!put(__DIR__ . '/ayar.php', "<?php return ['key_hash' => '$next'];\n")) answer(500, ['error' => 'write']);
+    if (function_exists('opcache_invalidate')) @opcache_invalidate(__DIR__ . '/ayar.php', true);
+    answer(200, ['key' => true]);
 }
 
 if (is_array($data) && ($data['version'] ?? null) === 2 && is_array($data['covers'] ?? null)) {

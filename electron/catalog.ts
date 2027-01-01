@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { deweyName, GROUPS, groupOf } from '../shared/dewey.js'
@@ -7,7 +7,7 @@ import { clean, compareText } from '../shared/text.js'
 import type { Books } from './books.js'
 import type { Covers } from './covers.js'
 import { UserError } from './errors.js'
-import { readSettings } from './settings.js'
+import { readSettings, readValue, writeValue } from './settings.js'
 import type { Store } from './store.js'
 
 /** Sends the packed catalogue; gives the answer's status and text. Throws when there is no connection. */
@@ -16,14 +16,20 @@ export type PostFile = (url: string, key: string, body: Uint8Array<ArrayBuffer>)
 /** [title, author, Dewey number, main group, copies, copies on the shelf, places, publisher, year, ISBN, cover's name] */
 export type CatalogBook = [string, string, string, string, number, number, string[], string, string, string, string]
 export interface CatalogFile { version: 2; school: string; at: string; groups: [string, string][]; topics: Record<string, string>; books: CatalogBook[] }
-/** The list and every cover picture in it, by name. */
-export interface CatalogPack { file: CatalogFile; images: Map<string, Uint8Array> }
+/** Where the catalogue is and what opens it. `nextKey`: a new key the site may or may not have taken yet. */
+export interface CatalogLink { address: string; key: string; nextKey: string }
+
+/** All that sending needs, so it also works after the library was closed: the list and every cover picture in it, by name. */
+export interface CatalogPack { link: CatalogLink; file: CatalogFile; images: Map<string, Uint8Array> }
 
 /** Cover pictures sent in one request, before packing. */
 const PART_BYTES = 1_000_000
 
-interface Saved { address: string; key: string; auto: boolean; sentAt: string; sentHash: string; problem: string }
-const EMPTY: Saved = { address: 'https://www.madematik.com/kutuphane/', key: '', auto: true, sentAt: '', sentHash: '', problem: '' }
+const ADDRESS = 'https://www.madematik.com/kutuphane/'
+
+/** This computer's part. `active`: this is the computer that updates the catalogue. */
+interface Saved { active: boolean; auto: boolean; sentAt: string; sentHash: string; problem: string }
+const EMPTY: Saved = { active: false, auto: true, sentAt: '', sentHash: '', problem: '' }
 
 /**
  * What the web catalogue shows. Everyone can read it, so nothing about members, loans, barcodes, notes or
@@ -56,11 +62,21 @@ export function catalogFile(store: Store, books: Books, covers: Covers): Catalog
   }
 }
 
-export const catalogPack = (store: Store, books: Books, covers: Covers): CatalogPack => ({ file: catalogFile(store, books, covers), images: covers.images() })
+export function readLink(store: Store): CatalogLink {
+  return { address: readValue(store, 'catalogAddress') ?? ADDRESS, key: readValue(store, 'catalogKey') ?? '', nextKey: readValue(store, 'catalogNextKey') ?? '' }
+}
+
+export function writeLink(store: Store, link: CatalogLink): void {
+  store.tx(() => {
+    writeValue(store, 'catalogAddress', link.address)
+    writeValue(store, 'catalogKey', link.key)
+    writeValue(store, 'catalogNextKey', link.nextKey)
+  })
+}
 
 /**
- * The link to the web catalogue. It is kept in a file of this computer, not in the library: a backup must not
- * carry the key, and a copy of the library on another computer must not write over the catalogue.
+ * The web catalogue. Its address and key are kept with the records, so a backup brings them back. Which computer
+ * updates it is kept in a file of that computer: a copy of the library elsewhere must not write over the catalogue.
  */
 export class Catalog {
   readonly #file: string
@@ -82,17 +98,19 @@ export class Catalog {
 
   #write(change: Partial<Saved>): void {
     const partial = `${this.#file}.yazılıyor`
-    writeFileSync(partial, JSON.stringify({ ...this.#read(), ...change }), { mode: 0o600 })
+    const { active, auto, sentAt, sentHash, problem } = { ...this.#read(), ...change }
+    writeFileSync(partial, JSON.stringify({ active, auto, sentAt, sentHash, problem }), { mode: 0o600 })
     renameSync(partial, this.#file)
   }
 
-  /** The key itself never goes back to the page. */
-  state(): { address: string; connected: boolean; auto: boolean; sentAt: string; problem: string } {
-    const { address, key, auto, sentAt, problem } = this.#read()
-    return { address, connected: key !== '', auto, sentAt, problem }
+  /** The key itself never goes to the page. */
+  state(store: Store): { address: string; hasKey: boolean; active: boolean; auto: boolean; sentAt: string; problem: string } {
+    const { address, key } = readLink(store)
+    const { active, auto, sentAt, problem } = this.#read()
+    return { address, hasKey: key !== '', active: active && key !== '', auto, sentAt, problem }
   }
 
-  save(input: { address: string; key?: string; auto: boolean }): void {
+  save(store: Store, input: { address: string; key?: string; active: boolean; auto: boolean }): void {
     let url: URL
     try {
       url = new URL(clean(input.address))
@@ -102,37 +120,58 @@ export class Catalog {
     if (url.protocol !== 'https:' && url.hostname !== '127.0.0.1') throw new UserError('Katalog adresi https:// ile başlamalı.')
     const address = `${url.origin}${url.pathname.replace(/\/*$/, '/')}`
     const key = clean(input.key)
-    const before = this.#read()
-    if (!key && !before.key) throw new UserError('Katalog anahtarını yazın.')
+    const before = readLink(store)
+    if (input.active && !key && !before.key) throw new UserError('Katalog anahtarını yazın.')
     // A key is given for one address; it must not be sent to another one.
-    if (!key && address !== before.address) throw new UserError('Adres değişince anahtarı yeniden yazın.')
-    this.#write({ address, auto: input.auto, ...(key ? { key, sentHash: '', problem: '' } : {}) })
+    if (!key && before.key && address !== before.address) throw new UserError('Adres değişince anahtarı yeniden yazın.')
+    writeLink(store, key ? { address, key, nextKey: '' } : { ...before, address })
+    // Another computer may have updated the catalogue while this one did not: the next list goes in any case.
+    const fresh = key || !this.#read().active
+    this.#write({ active: input.active, auto: input.auto, ...(fresh ? { sentHash: '', problem: '' } : {}) })
   }
 
-  disconnect(): void {
-    rmSync(this.#file, { force: true })
+  /** Gives the site a new key; the old one, also in old backups, opens nothing any more. */
+  async renew(store: Store): Promise<void> {
+    if (!this.state(store).active) throw new UserError('Anahtarı yalnız kataloğu güncelleyen bilgisayar yeniler.')
+    const link = readLink(store)
+    // Written down before it is sent: if the answer is lost on the way, both keys are there to try.
+    if (!link.nextKey) {
+      link.nextKey = randomBytes(20).toString('hex').match(/.{8}/g)!.join('-')
+      writeLink(store, link)
+    }
+    try {
+      const answer = await this.#ask(link, { version: 2, key_hash: createHash('sha256').update(link.nextKey).digest('hex') })
+      if (answer.key !== true) throw new UserError('Site yeni anahtarı kaydetmedi.')
+    } catch (error) {
+      if (error instanceof UserError && error.code === 'key') writeLink(store, { ...link, nextKey: '' })
+      throw error
+    }
+    writeLink(store, { ...link, key: link.nextKey, nextKey: '' })
+  }
+
+  pack(store: Store, books: Books, covers: Covers): CatalogPack {
+    if (!this.state(store).active) throw new UserError('Kataloğu bu bilgisayar güncellemiyor.')
+    return { link: readLink(store), file: catalogFile(store, books, covers), images: covers.images() }
   }
 
   /** What sending as the program closes needs, read while the library is still open; null when there is nothing to send. */
   prepare(store: Store, books: Books, covers: Covers): CatalogPack | null {
-    const { key, auto, sentHash, sentAt } = this.#read()
-    if (!key || !auto) return null
-    const file = catalogFile(store, books, covers)
-    return hashOf(file) === sentHash && sentAt.slice(0, 10) === store.today() ? null : { file, images: covers.images() }
+    const { auto, sentHash, sentAt } = this.#read()
+    if (!auto || !this.state(store).active) return null
+    const pack = this.pack(store, books, covers)
+    return hashOf(pack.file) === sentHash && sentAt.slice(0, 10) === store.today() ? null : pack
   }
 
   /** Sends the list, then the pictures the site says it does not have yet. */
-  async send({ file, images }: CatalogPack): Promise<number> {
-    const { address, key } = this.#read()
-    if (!key) throw new UserError('Önce katalog bağlantısını kurun.')
+  async send({ link, file, images }: CatalogPack): Promise<number> {
     try {
-      const answer = await this.#ask(address, key, file)
+      const answer = await this.#ask(link, file)
       if (answer.books !== file.books.length) throw new UserError('Site kataloğu kaydetmedi.')
       let part: Record<string, string> = {}
       let size = 0
       const sendPart = async (): Promise<void> => {
         const count = Object.keys(part).length
-        if (count > 0 && (await this.#ask(address, key, { version: 2, covers: part })).covers !== count) throw new UserError('Site kapak görsellerini kaydetmedi.')
+        if (count > 0 && (await this.#ask(link, { version: 2, covers: part })).covers !== count) throw new UserError('Site kapak görsellerini kaydetmedi.')
         part = {}
         size = 0
       }
@@ -152,19 +191,23 @@ export class Catalog {
     return file.books.length
   }
 
-  async #ask(address: string, key: string, value: unknown): Promise<{ books?: unknown; missing?: unknown; covers?: unknown }> {
-    let answer: { status: number; text: string }
-    try {
-      answer = await this.#post(`${address}guncelle.php`, key, new Uint8Array(gzipSync(JSON.stringify(value))))
-    } catch {
-      throw new UserError('Siteye ulaşılamadı. İnternet bağlantısını denetleyin.')
+  async #ask(link: CatalogLink, value: unknown): Promise<{ books?: unknown; missing?: unknown; covers?: unknown; key?: unknown }> {
+    const body = new Uint8Array(gzipSync(JSON.stringify(value)))
+    for (const key of [link.key, link.nextKey].filter(Boolean)) {
+      let answer: { status: number; text: string }
+      try {
+        answer = await this.#post(`${link.address}guncelle.php`, key, body)
+      } catch {
+        throw new UserError('Siteye ulaşılamadı. İnternet bağlantısını denetleyin.')
+      }
+      if (answer.status === 403) continue
+      try {
+        const read: unknown = JSON.parse(answer.text)
+        if (answer.status === 200 && read && typeof read === 'object') return read
+      } catch { /* not our answer */ }
+      throw new UserError(`Site kataloğu kaydetmedi (${answer.status}).`)
     }
-    if (answer.status === 403) throw new UserError('Site anahtarı kabul etmedi. Anahtarı denetleyin.')
-    try {
-      const read: unknown = JSON.parse(answer.text)
-      if (answer.status === 200 && read && typeof read === 'object') return read
-    } catch { /* not our answer */ }
-    throw new UserError(`Site kataloğu kaydetmedi (${answer.status}).`)
+    throw new UserError('Site anahtarı kabul etmedi. Anahtar yenilendiyse yenisi, yenilemeden sonra alınan yedeklerdedir.', 'key')
   }
 }
 

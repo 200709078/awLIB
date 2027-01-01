@@ -27,8 +27,8 @@ test('katalogda yalnız kitap bilgisi vardır; üye, barkod ve not gitmez', asyn
   await lib.call('books.setStatus', lost.copyId, 'lost')
   const member = addStudent(lib, 'GİZLİ ÖĞRENCİ', '987654', '9/Z')
   await lib.call('desk.lend', a.copyId, member)
-  await assert.rejects(lib.call('catalog.send'), /bağlantısını kurun/)
-  await lib.call('catalog.save', { address: 'https://ornek.test/kutuphane', key: 'anahtar', auto: true })
+  await assert.rejects(lib.call('catalog.send'), /güncellemiyor/)
+  await lib.call('catalog.save', { address: 'https://ornek.test/kutuphane', key: 'anahtar', active: true, auto: true })
   assert.equal(await lib.call('catalog.send'), 1)
   const [{ url, key, file }] = sent
   assert.deepEqual([url, key], [`${ADDRESS}guncelle.php`, 'anahtar'])
@@ -38,24 +38,72 @@ test('katalogda yalnız kitap bilgisi vardır; üye, barkod ve not gitmez', asyn
   for (const secret of ['GİZLİ', '987654', '9/Z', 'BARKOD', 'KOMŞU', 'Kayıp', 'Yönetici']) assert.ok(!text.includes(secret), secret)
 })
 
-test('bağlantı: anahtar geri verilmez, yedeğe girmez; adres değişince yeniden istenir', async t => {
+test('bağlantı: anahtar sayfaya verilmez, yedekle taşınır; kataloğu yalnız seçilen bilgisayar günceller', async t => {
   const lib = open(t, { post: good([]) })
-  await assert.rejects(lib.call('catalog.save', { address: 'http://ornek.test/', key: 'x', auto: true }), /https/)
-  await assert.rejects(lib.call('catalog.save', { address: ADDRESS, auto: true }), /anahtarını yazın/)
-  await lib.call('catalog.save', { address: ADDRESS, key: 'cok-gizli-anahtar', auto: true })
-  await assert.rejects(lib.call('catalog.save', { address: 'https://baska.test/', auto: true }), /yeniden yazın/)
-  await lib.call('catalog.save', { address: ADDRESS, auto: false })
+  const link = { address: ADDRESS, active: true, auto: true }
+  await assert.rejects(lib.call('catalog.save', { ...link, address: 'http://ornek.test/', key: 'x' }), /https/)
+  await assert.rejects(lib.call('catalog.save', link), /anahtarını yazın/)
+  await lib.call('catalog.save', { ...link, key: 'cok-gizli-anahtar' })
+  await assert.rejects(lib.call('catalog.save', { ...link, address: 'https://baska.test/' }), /yeniden yazın/)
+  await lib.call('catalog.save', { ...link, auto: false })
   const state = await lib.call('catalog.state')
-  assert.deepEqual([state.connected, state.auto], [true, false])
-  assert.ok(!JSON.stringify(state).includes('gizli'))
+  assert.deepEqual([state.hasKey, state.active, state.auto], [true, true, false])
+  assert.ok(!JSON.stringify([state, await lib.call('session.state'), await lib.call('backup.state')]).includes('gizli'))
   const backup = lib.library.backups.safety(lib.library.store)
-  assert.ok(!readFileSync(backup).includes('cok-gizli-anahtar'))
-  await lib.call('catalog.disconnect')
-  assert.equal((await lib.call('catalog.state')).connected, false)
+  const other = open(t, { post: good([]) })
+  other.library.restore(backup)
+  const moved = other.library.catalog.state(other.library.store)
+  assert.deepEqual([moved.hasKey, moved.active], [true, false], 'başka bilgisayarda kapalı gelir')
+  assert.equal(other.library.catalog.prepare(other.library.store, other.library.books, other.library.covers), null)
+  await assert.rejects(other.library.sendCatalog(), /güncellemiyor/)
+  other.library.catalog.save(other.library.store, link)
+  assert.equal(await other.library.sendCatalog(), 0, 'anahtar yazmadan açılır')
+  await lib.call('catalog.save', { ...link, active: false })
+  assert.equal((await lib.call('catalog.state')).active, false)
   const id = await lib.call('settings.createUser', { name: 'Görevli', role: 'staff', password: '1234' })
   await lib.call('session.login', id, '1234')
-  for (const name of ['catalog.state', 'catalog.save', 'catalog.send']) await assert.rejects(lib.call(name, {}), error => error.code === 'admin')
+  for (const name of ['catalog.state', 'catalog.save', 'catalog.send', 'catalog.renewKey']) await assert.rejects(lib.call(name, {}), error => error.code === 'admin')
   assert.equal((await lib.call('backup.state')).catalogLate, false)
+})
+
+test('anahtar yenileme: yanıt yolda kaybolsa da bağlantı kopmaz; eski yedek yüklenince yeni anahtar kalır', async t => {
+  let site = createHash('sha256').update('eski').digest('hex')
+  let lose = false
+  const post = async (url, key, body) => {
+    if (createHash('sha256').update(key).digest('hex') !== site) return { status: 403, text: '{}' }
+    const value = JSON.parse(gunzipSync(body))
+    if (value.key_hash) {
+      site = value.key_hash
+      if (lose) throw new Error('bağlantı koptu')
+      return { status: 200, text: '{"key":true}' }
+    }
+    return { status: 200, text: JSON.stringify({ books: value.books.length, missing: [] }) }
+  }
+  const lib = open(t, { post })
+  const link = { address: ADDRESS, active: true, auto: true }
+  await assert.rejects(lib.call('catalog.renewKey'), /yalnız kataloğu güncelleyen/)
+  await lib.call('catalog.save', { ...link, key: 'yanlis' })
+  await assert.rejects(lib.call('catalog.renewKey'), /kabul etmedi/)
+  await lib.call('catalog.save', { ...link, key: 'eski' })
+  // Saat sabit olduğundan sonraki güvenlik yedeği aynı adı alır; eski yedek ayrı yerde durur.
+  const old = path.join(lib.folder, 'eski.awlib')
+  copyFileSync(lib.library.backups.safety(lib.library.store), old)
+  const before = site
+  await lib.call('catalog.renewKey')
+  assert.notEqual(site, before)
+  assert.equal(await lib.call('catalog.send'), 0)
+  lose = true
+  await assert.rejects(lib.call('catalog.renewKey'), /ulaşılamadı/)
+  assert.equal(await lib.call('catalog.send'), 0, 'iki anahtar da denenir')
+  lose = false
+  await lib.call('catalog.renewKey')
+  lib.library.restore(old)
+  lib.tick()
+  assert.equal(await lib.library.sendCatalog(), 0, 'eski yedek yeni anahtarı ezmez')
+  const other = open(t, { post })
+  other.library.restore(old)
+  other.library.catalog.save(other.library.store, link)
+  await assert.rejects(other.library.sendCatalog(), /yenilemeden sonra alınan yedeklerdedir/)
 })
 
 test('kapanırken yalnız gerekince gönderilir; hata kaydedilir', async t => {
@@ -65,7 +113,7 @@ test('kapanırken yalnız gerekince gönderilir; hata kaydedilir', async t => {
   const { catalog, store, books, covers } = lib.library
   addBook(lib, 'A')
   assert.equal(catalog.prepare(store, books, covers), null, 'bağlantı yokken gönderilmez')
-  catalog.save({ address: ADDRESS, key: 'k', auto: true })
+  catalog.save(store, { address: ADDRESS, key: 'k', active: true, auto: true })
   await catalog.send(catalog.prepare(store, books, covers))
   assert.equal(catalog.prepare(store, books, covers), null, 'değişmeyen liste aynı gün yeniden gitmez')
   addBook(lib, 'B')
@@ -78,7 +126,7 @@ test('kapanırken yalnız gerekince gönderilir; hata kaydedilir', async t => {
   assert.equal((await lib.call('backup.state')).catalogLate, false)
   lib.day(10, 20)
   assert.equal((await lib.call('backup.state')).catalogLate, true, 'bir hafta güncellenemezse söylenir')
-  catalog.save({ address: ADDRESS, auto: false })
+  catalog.save(store, { address: ADDRESS, active: true, auto: false })
   assert.equal(catalog.prepare(store, books, covers), null)
   const last = lib.library.closeWithCatalog()
   assert.equal(last, null)
@@ -106,13 +154,13 @@ test('sunucu: anahtarı ve içeriği denetler, listeyi bütün olarak yazar', { 
   addBook(lib, 'Çalıkuşu', { author: 'Reşat Nuri', dewey: '813' })
   addBook(lib, '<b>"Tırnak" & işaret</b>')
   const list = path.join(folder, 'katalog.json')
-  await lib.call('catalog.save', { address, key: 'dogru', auto: true })
+  await lib.call('catalog.save', { address, key: 'dogru', active: true, auto: true })
   await assert.rejects(lib.call('catalog.send'), /kabul etmedi/, 'ayarsız sunucu kimseyi kabul etmez')
   writeFileSync(path.join(folder, 'ayar.php'), `<?php return ['key_hash' => '${createHash('sha256').update('dogru').digest('hex')}'];`)
-  await lib.call('catalog.save', { address, key: 'yanlis', auto: true })
+  await lib.call('catalog.save', { address, key: 'yanlis', active: true, auto: true })
   await assert.rejects(lib.call('catalog.send'), /kabul etmedi/)
   assert.equal(existsSync(list), false)
-  await lib.call('catalog.save', { address, key: 'dogru', auto: true })
+  await lib.call('catalog.save', { address, key: 'dogru', active: true, auto: true })
   assert.equal(await lib.call('catalog.send'), 2)
   const saved = JSON.parse(readFileSync(list, 'utf8'))
   assert.deepEqual(saved.books.map(book => book[0]), ['<b>"Tırnak" & işaret</b>', 'Çalıkuşu'])
@@ -147,6 +195,10 @@ test('sunucu: anahtarı ve içeriği denetler, listeyi bütün olarak yazar', { 
   await raw({ ...saved, topics: {}, books: [] })
   assert.match(readFileSync(list, 'utf8'), /"topics":\{\}/)
   assert.equal((await fetch(`${address}guncelle.php`)).status, 405)
+  assert.equal((await raw({ version: 2, key_hash: "'];evil();" })).status, 422)
+  await lib.call('catalog.renewKey')
+  assert.equal((await raw(saved)).status, 403, 'eski anahtar geçmez')
+  assert.equal(await lib.call('catalog.send'), 2)
   assert.deepEqual(readdirSync(folder).filter(name => name.endsWith('.tmp')), [])
   assert.ok(Catalog)
 })

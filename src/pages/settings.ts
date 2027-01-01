@@ -190,15 +190,17 @@ const labelPart: Part = async () => {
 const catalogPart: Part = async redraw => {
   const [state, covers] = await Promise.all([api.catalog.state(), api.covers.counts()])
   const address = h('input', { type: 'url', value: state.address, required: true, autocomplete: 'off' })
-  const key = h('input', { type: 'password', autocomplete: 'off', required: !state.connected })
+  const key = h('input', { type: 'password', autocomplete: 'off', placeholder: state.hasKey ? '••••••••' : '' })
+  const active = h('input', { type: 'checkbox', checked: state.active })
   const auto = h('input', { type: 'checkbox', checked: state.auto })
   return [
     section('Web kataloğu',
       h('p', {}, 'Öğrenciler kitapları internetten arar ve rafta olup olmadığını görür. Katalog herkese açıktır.'),
       h('p', { class: 'warning warning--info' }, 'Yalnız kitabın bilgileri (ad, yazar, konu, yayınevi, yıl, ISBN, kapak), yeri ve kaç kopyanın rafta olduğu gönderilir. Üyeler, ödünç kayıtları ve notlar hiç gönderilmez.'),
-      state.connected && h('dl', { class: 'facts' }, h('dt', {}, 'Son güncelleme'), h('dd', {}, showMoment(state.sentAt) || 'Henüz yok')),
-      state.problem ? h('p', { class: 'warning warning--bad' }, `Son deneme olmadı: ${state.problem}`) : '',
-      h('footer', { class: 'actions' }, button('QR kod yazdır', () => openQr(state.address, app.state.settings!.schoolName)), button('Kataloğu aç', () => api.catalog.open()), state.connected && button('Şimdi güncelle', async () => {
+      !state.active && h('p', { class: 'muted' }, 'Kataloğu bu bilgisayar güncellemiyor.'),
+      state.active && h('dl', { class: 'facts' }, h('dt', {}, 'Son güncelleme'), h('dd', {}, showMoment(state.sentAt) || 'Henüz yok')),
+      state.active && state.problem ? h('p', { class: 'warning warning--bad' }, `Son deneme olmadı: ${state.problem}`) : '',
+      h('footer', { class: 'actions' }, button('QR kod yazdır', () => openQr(state.address, app.state.settings!.schoolName)), button('Kataloğu aç', () => api.catalog.open()), state.active && button('Şimdi güncelle', async () => {
         try {
           toast(`Katalog güncellendi: ${(await api.catalog.send()).toLocaleString('tr')} kitap.`)
         } finally {
@@ -214,17 +216,24 @@ const catalogPart: Part = async redraw => {
       }, { disabled: covers.left === 0 }))),
     section('Bağlantı', h('form', {
       class: 'form', onsubmit: guard(async () => {
-        await api.catalog.save({ address: address.value, key: key.value, auto: auto.checked })
+        await api.catalog.save({ address: address.value, key: key.value, active: active.checked, auto: auto.checked })
         toast('Kaydedildi.')
         await redraw()
       }),
-    }, field('Katalog adresi', address), field('Anahtar', key, state.connected ? 'Kayıtlı. Değişmeyecekse boş bırakın.' : 'Siteyi kuran kişinin verdiği anahtar.'),
+    },
+    h('label', { class: 'check' }, active, h('strong', {}, 'Kataloğu bu bilgisayar güncellesin')),
     h('label', { class: 'check' }, auto, 'Program kapanırken kendiliğinden güncelle (internet varsa)'),
-    h('p', { class: 'muted' }, 'Bağlantı yalnız bu bilgisayarda durur, yedeklere girmez. Kataloğu tek bilgisayar güncellemeli: kütüphanede kullanılan.'),
-    h('footer', { class: 'actions' }, state.connected && button('Bağlantıyı kaldır', async () => {
-      if (!await confirmDialog('Bağlantıyı kaldır', 'Bu bilgisayar kataloğu artık güncellemez. Sitedeki katalog son hâliyle kalır.', 'Kaldır')) return
-      await api.catalog.disconnect()
-      await redraw()
+    h('p', { class: 'muted' }, 'Yalnız kütüphanede kullanılan bilgisayarda açın; iki bilgisayar birbirinin listesini ezer. Yedek başka bilgisayara yüklenince bu seçenek orada kapalı gelir.'),
+    h('div', { class: 'grid' }, field('Katalog adresi', address), field('Anahtar', key, state.hasKey ? 'Kayıtlı; yedeklere de girer. Değişmeyecekse boş bırakın.' : 'Siteyi kuran kişinin verdiği anahtar. Bir kez yazılır, sonra yedeklerle taşınır.')),
+    h('footer', { class: 'actions' }, state.active && button('Anahtarı yenile', async () => {
+      if (!await confirmDialog('Anahtarı yenile', 'Anahtarın başkasının eline geçtiğinden kuşkulanıyorsanız yenileyin. Site yalnız yeni anahtarı kabul eder; eski yedeklerdeki anahtar geçersiz olur. Ardından yeni bir yedek alınır.', 'Yenile')) return
+      try {
+        await api.catalog.renewKey()
+        app.backupChanged()
+        toast('Anahtar yenilendi ve yedek alındı. Başka yerde sakladığınız yedeği de yenileyin.')
+      } finally {
+        await redraw()
+      }
     }), h('button', { type: 'submit', class: 'button button--primary' }, 'Kaydet')))),
   ]
 }

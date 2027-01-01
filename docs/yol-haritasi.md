@@ -297,7 +297,7 @@ Her adım kullanıcının açık onayıyla başlar; bitince denenir ve durulur.
 - [x] Web kataloğu (onay ve yükleme izni 2027-01-01): `www.madematik.com/kutuphane/` yayında, 2710 kitap. Herkese açık; yalnız
   kitabın bilgileri, kapağı, yeri ve raftaki kopya sayısı gider, üye bilgisi hiç gitmez. Telefon öncelikli. Laravel'den bağımsız:
   `web/katalog/` (HTML, JS ve tek PHP ucu), `npm run katalog` ile yüklenir. Program kapanırken ve "Şimdi güncelle" ile
-  güncellenir (Ayarlar → Web kataloğu). Anahtar yalnız o bilgisayarda durur, yedeğe girmez; böylece kataloğu tek bilgisayar günceller.
+  güncellenir (Ayarlar → Web kataloğu). Anahtar 0.2.1'den beri kayıtlarla durur ve yedekle taşınır; kataloğu hangi bilgisayarın güncelleyeceği ayrı seçilir.
 - [x] Katalog için QR kod yazdırma (istek 2027-01-01): Ayarlar → Web kataloğu; A4 afiş, yarım sayfa, küçük kart; başlığı değişir.
 - [x] Kitap ayrıntısı ve kapak görseli (istek ve onay 2027-01-01; veritabanı şeması 5):
   - **Katalogda ayrıntı:** kitaba dokununca yer, kopya, yayınevi, yıl, ISBN; bu yazarın diğer kitapları ve aynı konudakiler.
@@ -307,7 +307,10 @@ Her adım kullanıcının açık onayıyla başlar; bitince denenir ve durulur.
   - **Kapağı olmayan** kitap konusunun renginde, adı yazan sade bir kapakla görünür (listede baş harfiyle).
   - Kapaklar veritabanında ve yedekte durur; kataloğa yalnız eksik olanlar gider, kaldırılan kapak siteden de silinir.
 - [x] **0.2.0 yayımlandı** (kullanıcı izni 2027-01-01): yukarıdakilerin hepsi; Windows ve Linux paketleri GitHub'da. Projelerim kaydının SQL'i hazır.
-- [ ] Okuldaki bilgisayarda Ayarlar → Web kataloğu'na anahtar yazılacak (`.local/katalog-anahtar.txt`, depoya girmez).
+- [x] Katalog anahtarı kaybolmasın (istek ve onay 2027-01-01, 0.2.1): anahtar veritabanında ve yedeklerde; "Kataloğu bu bilgisayar
+  güncellesin" seçeneği yalnız o bilgisayarda durur, yedek başka bilgisayara yüklenince kapalı gelir; "Anahtarı yenile" eskisini
+  geçersiz kılar ve yedek alır. Hem bilgisayar hem bütün yedekler kaybolursa `npm run katalog -- --yeni-anahtar`.
+- [ ] Okuldaki bilgisayarda yedek yüklendikten sonra Ayarlar → Web kataloğu → "Kataloğu bu bilgisayar güncellesin" açılacak.
 - [x] Dewey listesi: okuldaki pano değil, gerçek Dewey sınıflandırması kullanılacak (kullanıcı, 2026-12-31).
 - [x] Dewey'in Türkiye uygulaması kullanılıyor (onay 2026-12-31). Fark: Türkçe edebiyat Türkiye'de 810, özgünde 894.35; Türk
   dili 410 / 494.35. Öneri: Millî Kütüphane'nin Türkiye Bibliyografyası'ndaki kullanım (410 Türk dili, 810 Türkçe

@@ -274,10 +274,10 @@ export function createApi(library: Library, shell: Shell) {
 
   const backup = {
     state: () => {
-      const { auto, sentAt, problem } = library.catalog.state()
+      const { active, auto, sentAt, problem } = library.catalog.state(library.store)
       // A computer without internet for a day is no news; a week is.
       const old = !sentAt || daysBetween(sentAt, library.store.today()) >= 7
-      return { ...library.backupState(), catalogLate: auto && problem !== '' && old }
+      return { ...library.backupState(), catalogLate: active && auto && problem !== '' && old }
     },
     now: () => library.backup(),
     list: () => library.backups.list(),
@@ -301,11 +301,11 @@ export function createApi(library: Library, shell: Shell) {
 
   /** The web catalogue; only an administrator sets it up. */
   const catalog = {
-    state: () => library.catalog.state(),
-    save: (input: Parameters<typeof library.catalog.save>[0]) => library.catalog.save(input),
+    state: () => library.catalog.state(library.store),
+    save: (input: Parameters<typeof library.catalog.save>[1]) => library.catalog.save(library.store, input),
     send: () => library.sendCatalog(),
-    disconnect: () => library.catalog.disconnect(),
-    open: () => shell.openExternal(library.catalog.state().address),
+    renewKey: () => library.renewCatalogKey(),
+    open: () => shell.openExternal(library.catalog.state(library.store).address),
   }
 
   const update = {

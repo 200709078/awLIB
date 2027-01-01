@@ -1,7 +1,8 @@
 // Web kataloğunun sayfasını (web/katalog/) madematik.com/kutuphane/ altına yükler: `npm run katalog`.
 // `-- --dry-run` yüklemeden listeler. Yalnız kendi dosyalarını yazar, hiçbir şey silmez; kitap listesine
 // (katalog.json) dokunmaz, onu awLIB gönderir.
-// Anahtar ilk çalıştırmada üretilir ve .local/katalog-anahtar.txt'de durur (depoya girmez); sunucuya yalnız özeti gider.
+// Sunucudaki anahtar özetine (ayar.php) dokunmaz: anahtarı awLIB'den yönetici yenileyebilir. Anahtar her yerden kaybolduysa
+// `-- --yeni-anahtar` yenisini üretir, .local/katalog-anahtar.txt'ye yazar (depoya girmez) ve özetini yükler.
 // FTP bilgileri kardeş projenin gitignore'daki .env dosyasından okunur (aynı sunucu hesabı); ekrana yazılmaz.
 import { Client } from 'basic-ftp'
 import dotenv from 'dotenv'
@@ -15,9 +16,10 @@ const FOLDER = 'kutuphane'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const source = path.join(root, 'web/katalog')
 const dryRun = process.argv.includes('--dry-run')
+const newKey = process.argv.includes('--yeni-anahtar')
 
 const keyFile = path.join(root, '.local/katalog-anahtar.txt')
-if (!existsSync(keyFile) && !dryRun) {
+if ((newKey || !existsSync(keyFile)) && !dryRun) {
   mkdirSync(path.dirname(keyFile), { recursive: true })
   writeFileSync(keyFile, `${randomBytes(20).toString('hex').match(/.{8}/g).join('-')}\n`, { mode: 0o600 })
 }
@@ -37,16 +39,19 @@ try {
   console.log(`${target}: ${there ? `var (${present.join(', ')})` : 'yok, açılacak'}`)
   // Aynı adda başka bir şey varsa üstüne yazılmaz.
   if (present.length > 0 && !present.includes('guncelle.php')) throw new Error('Klasörde katalogdan başka dosyalar var; durduruldu.')
-  if (dryRun) for (const name of ['ayar.php', ...files]) console.log(`  ↑ ${name} (yüklenmedi)`)
+  const withKey = newKey || !present.includes('ayar.php')
+  if (dryRun) for (const name of [...(withKey ? ['ayar.php'] : []), ...files]) console.log(`  ↑ ${name} (yüklenmedi)`)
   else {
     await client.ensureDir(target)
-    await client.uploadFrom(Readable.from([settings()]), `${target}/ayar.php`)
-    console.log('  ↑ ayar.php')
+    if (withKey) {
+      await client.uploadFrom(Readable.from([settings()]), `${target}/ayar.php`)
+      console.log(`  ↑ ayar.php (anahtar: ${path.relative(root, keyFile)})`)
+    }
     for (const name of files) {
       await client.uploadFrom(path.join(source, name), `${target}/${name}`)
       console.log(`  ↑ ${name}`)
     }
-    console.log(`✓ https://www.madematik.com/${FOLDER}/  Anahtar: ${path.relative(root, keyFile)}`)
+    console.log(`✓ https://www.madematik.com/${FOLDER}/`)
   }
 } catch (error) {
   console.error('✗ Yükleme hatası:', error.message)

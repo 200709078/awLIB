@@ -486,6 +486,7 @@ try {
   await page.locator('.tabs').getByRole('button', { name: 'Web kataloğu', exact: true }).click()
   await box('Katalog adresi').fill(`http://127.0.0.1:${site.address().port}/kutuphane`)
   await box('Anahtar').fill('deneme-anahtari')
+  await box('Kataloğu bu bilgisayar güncellesin').check()
   await button('Kaydet').click()
   await button('Şimdi güncelle').click()
   await page.getByText('Katalog güncellendi: 4 kitap.').waitFor()
