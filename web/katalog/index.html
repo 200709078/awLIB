@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="description" content="Okul kütüphanesindeki kitapları arayın, rafta olup olmadığını görün.">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111827" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <title>Kütüphane kataloğu</title>
+  <link rel="icon" href="simge.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="katalog.css">
+  <script src="katalog.js" type="module"></script>
+</head>
+<body>
+  <header class="wrap"><h1 id="school">Kütüphane kataloğu</h1></header>
+  <form id="search" class="top" role="search">
+    <div class="wrap">
+      <input id="query" type="search" placeholder="Kitap adı, yazar ya da konu" aria-label="Kitap ara" autocomplete="off" enterkeyhint="search">
+      <div class="filters">
+        <select id="group" aria-label="Konu"><option value="">Bütün konular</option></select>
+        <label><input id="inside" type="checkbox"> Raftakiler</label>
+      </div>
+    </div>
+  </form>
+  <main class="wrap">
+    <p id="count" class="muted" role="status">Katalog yükleniyor…</p>
+    <ul id="list"></ul>
+    <button id="more" type="button" hidden>Daha fazla göster</button>
+    <noscript><p>Katalog için tarayıcıda JavaScript açık olmalı.</p></noscript>
+  </main>
+  <dialog id="book" aria-labelledby="book-title">
+    <header><button id="close" type="button" aria-label="Kapat">×</button></header>
+    <div id="detail"></div>
+  </dialog>
+  <footer class="wrap muted">
+    <p id="at"></p>
+    <p>Ödünç almak için kütüphaneye gelin.</p>
+    <p class="maker"><a href="https://www.madematik.com">mADEMatik Solutions</a></p>
+  </footer>
+</body>
+</html>

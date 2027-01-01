@@ -12,7 +12,7 @@ export function historyTable(rows: Row[], of: 'book' | 'member', copies = 1): HT
     ...(of === 'member' || copies > 1 ? [{ title: 'Barkod', cell: (row: Row) => row.barcode }] : []),
     { title: 'Veriliş', cell: row => showMoment(row.loanedAt) },
     { title: 'Veren', cell: row => row.loanedBy ?? '' },
-    { title: 'Son teslim', cell: row => showDay(row.dueOn) },
+    { title: 'Son teslim', cell: row => [showDay(row.dueOn), row.extendedAt && ` (uzatıldı${row.extendedBy ? `: ${row.extendedBy}` : ''})`] },
     { title: 'İade', cell: row => (row.outcome === 'lost' ? badge('Kayboldu', 'bad') : row.returnedAt ? showMoment(row.returnedAt) : badge('Üzerinde', 'warn')) },
     { title: 'Alan', cell: row => row.returnedBy ?? '' },
     { title: 'Gecikme', cell: row => (row.lateDays > 0 && row.outcome !== 'lost' ? `${row.lateDays} gün` : ''), number: true },

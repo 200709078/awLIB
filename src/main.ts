@@ -8,13 +8,14 @@ import { lockPage, loginDialog, loginPage, rescuePage, setupPage } from './pages
 import { membersPage } from './pages/members'
 import { originsPage, overduePage, reportsPage } from './pages/reports'
 import { settingsPage } from './pages/settings'
-import { countPage, placePage } from './pages/shelf'
+import { intakePage } from './pages/intake'
+import { countPage } from './pages/shelf'
 import { guard, h, showError } from './ui/dom'
 import './style.css'
 
 const PAGES: Record<PageName, { title: string; key: string; build: (part: string) => HTMLElement }> = {
   desk: { title: 'Ödünç / İade', key: 'F1', build: deskPage },
-  books: { title: 'Kitaplar', key: 'F2', build: part => (part === 'place' ? placePage() : part === 'count' ? countPage() : part === 'origins' ? originsPage() : booksPage(part)) },
+  books: { title: 'Kitaplar', key: 'F2', build: part => (part === 'intake' ? intakePage() : part === 'count' ? countPage() : part === 'origins' ? originsPage() : booksPage(part)) },
   members: { title: 'Üyeler', key: 'F3', build: membersPage },
   overdue: { title: 'Gecikenler', key: 'F4', build: overduePage },
   reports: { title: 'Raporlar', key: 'F5', build: reportsPage },
@@ -35,7 +36,7 @@ const backupLine = h('button', { type: 'button', class: 'side__backup', onclick:
 
 async function drawBackup(): Promise<void> {
   const state = await api.backup.state()
-  const problem = !state.last ? 'Henüz yedek yok' : !state.folder ? 'İkinci yedek yeri seçilmedi' : state.secondProblem ? 'İkinci yedek alınamadı' : ''
+  const problem = !state.last ? 'Henüz yedek yok' : !state.folder ? 'İkinci yedek yeri seçilmedi' : state.secondProblem ? 'İkinci yedek alınamadı' : state.catalogLate ? 'Web kataloğu güncellenemiyor' : ''
   backupLine.classList.toggle('is-problem', problem !== '')
   backupLine.replaceChildren(`Son yedek: ${showMoment(state.last) || '—'}`, ...(problem ? [h('br'), `⚠ ${problem}`] : []))
 }

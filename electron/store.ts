@@ -83,6 +83,41 @@ export const MIGRATIONS: string[] = [`
   CREATE INDEX copies_book ON copies (book_id);
   CREATE INDEX copies_shelf ON copies (shelf_id);
   DROP TABLE schools;
+`, `
+  -- 3: the Dewey number takes the place of the free "genre", which is kept in the note.
+  ALTER TABLE books ADD COLUMN dewey TEXT NOT NULL DEFAULT '';
+  UPDATE books SET note = trim(note || char(10) || 'Tür: ' || genre, char(10)) WHERE genre <> '';
+  ALTER TABLE books DROP COLUMN genre;
+  -- A loan is extended once; extended_from is the day it was due before.
+  ALTER TABLE loans ADD COLUMN extended_from TEXT;
+  ALTER TABLE loans ADD COLUMN extended_at TEXT;
+  ALTER TABLE loans ADD COLUMN extended_by INTEGER REFERENCES users (id);
+  ALTER TABLE copies ADD COLUMN labelled_at TEXT;
+  CREATE TABLE intake (
+    id INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE,
+    isbn TEXT NOT NULL, barcode TEXT NOT NULL, copies INTEGER NOT NULL DEFAULT 1,
+    shelf_id INTEGER NOT NULL REFERENCES shelves (id) ON DELETE CASCADE, dewey TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', publisher TEXT NOT NULL DEFAULT '', year TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL CHECK (state IN ('waiting', 'found', 'missing')),
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  ) STRICT;
+`, `
+  -- 4: members waiting for a book. loan_id is the loan that answered it, so undoing the loan brings the wait back.
+  CREATE TABLE reservations (
+    id INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE,
+    book_id INTEGER NOT NULL REFERENCES books (id), member_id INTEGER NOT NULL REFERENCES members (id),
+    created_by INTEGER REFERENCES users (id), closed_at TEXT, loan_id INTEGER REFERENCES loans (id),
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  ) STRICT;
+  CREATE UNIQUE INDEX reservations_open ON reservations (book_id, member_id) WHERE closed_at IS NULL;
+  CREATE INDEX reservations_member ON reservations (member_id);
+`, `
+  -- 5: cover pictures. "none": asked and not found, or taken away; name is the file's name in the web catalogue.
+  CREATE TABLE covers (
+    book_id INTEGER PRIMARY KEY REFERENCES books (id) ON DELETE CASCADE,
+    source TEXT NOT NULL CHECK (source IN ('web', 'own', 'none')),
+    image BLOB, name TEXT NOT NULL, updated_at TEXT NOT NULL
+  ) STRICT;
 `]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

@@ -1,3 +1,4 @@
+import { memberIdOf } from '../shared/labels.js'
 import { clean, className, compareText, fold } from '../shared/text.js'
 import type { Books, Copy, HistoryRow } from './books.js'
 import { UserError } from './errors.js'
@@ -53,7 +54,15 @@ export class Members {
   pick(query: string): Member[] {
     const text = clean(query)
     if (!text) return []
+    const scanned = this.byCode(text)
+    if (scanned) return [scanned]
     return this.list({ query: text }).sort((a, b) => Number(b.schoolNo === text) - Number(a.schoolNo === text)).slice(0, 12)
+  }
+
+  /** The member whose card or list barcode this is, or null. */
+  byCode(code: string): Member | null {
+    const id = memberIdOf(clean(code))
+    return id && this.#store.get('SELECT 1 FROM members WHERE id = ?', id) ? this.one(id) : null
   }
 
   one(id: number): Member {
@@ -77,6 +86,26 @@ export class Members {
 
   get(id: number): ReturnType<Members['standing']> & { history: HistoryRow[] } {
     return { ...this.standing(id), history: this.#books.history('l.member_id = ?', id) }
+  }
+
+  /**
+   * İlişik kesme: who still has books. `group` is a class, "passive" (left or graduated), "staff", "guest" or
+   * "" for every active student. A lost book counts until the copy is found again.
+   */
+  clearance(group: string): { id: number; name: string; schoolNo: string; className: string; active: number; books: string[]; lost: string[] }[] {
+    const kinds: Record<string, { type?: MemberType; active: boolean }> = { passive: { active: false }, staff: { type: 'staff', active: true }, guest: { type: 'guest', active: true } }
+    const members = this.list(kinds[group] ?? { type: 'student', className: group, active: true })
+    const collect = (rows: { memberId: number; title: string }[]): Map<number, string[]> => {
+      const byMember = new Map<number, string[]>()
+      for (const row of rows) byMember.set(row.memberId, [...byMember.get(row.memberId) ?? [], row.title])
+      return byMember
+    }
+    const out = collect(this.#books.copies('l.id IS NOT NULL').map(copy => ({ memberId: copy.loan!.memberId, title: copy.title })))
+    const lost = collect(this.#store.all(`
+      SELECT l.member_id AS memberId, b.title FROM loans l JOIN copies c ON c.id = l.copy_id JOIN books b ON b.id = c.book_id
+      WHERE l.outcome = 'lost' AND l.cancelled_at IS NULL AND c.status = 'lost'
+        AND l.id = (SELECT max(o.id) FROM loans o WHERE o.copy_id = c.id AND o.cancelled_at IS NULL)`))
+    return members.map(({ id, name, schoolNo, className, active }) => ({ id, name, schoolNo, className, active, books: out.get(id) ?? [], lost: lost.get(id) ?? [] }))
   }
 
   classes(): string[] {
@@ -124,7 +153,10 @@ export class Members {
 
   remove(id: number): void {
     if (this.#store.get('SELECT 1 FROM loans WHERE member_id = ?', id)) throw new UserError('Ödünç geçmişi olan üye silinmez. Pasife alabilirsiniz.')
-    this.#store.run('DELETE FROM members WHERE id = ?', id)
+    this.#store.tx(() => {
+      this.#store.run('DELETE FROM reservations WHERE member_id = ?', id)
+      this.#store.run('DELETE FROM members WHERE id = ?', id)
+    })
   }
 
   // ---- Excel'den alma ----

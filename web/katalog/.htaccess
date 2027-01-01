@@ -1,0 +1,19 @@
+Options -Indexes
+DirectoryIndex index.html
+<FilesMatch "^(ayar\.php|katalog-.*\.tmp)$">
+    Require all denied
+</FilesMatch>
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE application/json text/css text/javascript application/javascript text/html
+</IfModule>
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set Referrer-Policy "no-referrer"
+    <FilesMatch "\.(html|js|css|json)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+    # Kapağın adı içeriğinin özetidir; değişen kapağın adı da değişir.
+    <FilesMatch "^[0-9a-f]{20}\.jpg$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+</IfModule>

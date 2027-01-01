@@ -1,7 +1,10 @@
+import { daysBetween } from '../shared/dates.js'
 import type { LabelSheet } from '../shared/labels.js'
+import { clean } from '../shared/text.js'
+import { BOOK_TEMPLATE, readBooks, type BookFile, type BookMap } from './booklist.js'
 import type { BookInput, CopyInput, CopyStatus } from './books.js'
 import { UserError } from './errors.js'
-import { readList, writeTable, type ColumnMap, type ImportFile, type Table } from './excel.js'
+import { MEMBER_TEMPLATES, readList, writeTable, writeTemplate, type ColumnMap, type ImportFile, type Table } from './excel.js'
 import type { Library } from './library.js'
 import type { Operation } from './loans.js'
 import type { MemberInput, MemberType } from './members.js'
@@ -33,6 +36,27 @@ export function createApi(library: Library, shell: Shell) {
     if (!imported) throw new UserError('Önce dosya seçin.')
     const { rows, ...file } = imported.file
     return { ...file, type: imported.type, count: rows.length, plan: library.members.plan(imported.type, rows) }
+  }
+
+  let bookFile: { path: string; file: BookFile; origin: string } | null = null
+  const openBooks = () => {
+    if (!bookFile) throw new UserError('Önce dosya seçin.')
+    return bookFile
+  }
+  const bookView = () => {
+    const { file, origin } = openBooks()
+    const { rows, ...rest } = file
+    return { ...rest, origin, count: rows.length, plan: library.bookList.view(rows, origin) }
+  }
+  const save = async (title: string, name: string, write: (path: string) => void): Promise<boolean> => {
+    const path = await shell.saveFile(title, name, [{ name: 'Excel', extensions: ['xlsx'] }])
+    if (!path) return false
+    try {
+      write(path)
+    } catch {
+      throw new UserError('Dosya yazılamadı. Aynı dosya Excel\'de açık olabilir.')
+    }
+    return true
   }
 
   const session = {
@@ -91,23 +115,31 @@ export function createApi(library: Library, shell: Shell) {
     find: (code: string) => library.books.find(code),
     copy: (id: number) => library.books.copy(id),
     pick: (query: string) => library.members.pick(query),
+    memberByCode: (code: string) => library.members.byCode(code),
     standing: (memberId: number) => library.members.standing(memberId),
     dueOn: () => library.loans.dueOn(),
     lend: (copyId: number, memberId: number) => library.loans.lend(copyId, memberId, userId()),
     giveBack: (copyId: number) => library.loans.giveBack(copyId, userId()),
+    extend: (copyId: number) => library.loans.extend(copyId, userId()),
     today: () => library.loans.today(),
+    waiting: (bookId: number) => library.waiting.ofBook(bookId),
+    waitingOf: (memberId: number) => library.waiting.ofMember(memberId),
+    reserve: (bookId: number, memberId: number) => library.waiting.add(bookId, memberId, userId()),
+    cancelWaiting: (id: number) => library.waiting.cancel(id),
     undo: (loanId: number, kind: Operation['kind']) => library.loans.undo(loanId, kind, userId()),
   }
 
   const books = {
     list: (filter: Parameters<typeof library.books.list>[0]) => library.books.list(filter),
     get: (id: number) => library.books.get(id),
-    genres: () => library.books.genres(),
     create: (book: BookInput, copy: CopyInput, evenIfSimilar: boolean) => library.books.create(book, copy, evenIfSimilar),
     update: (id: number, book: BookInput) => library.books.update(id, book),
+    bulk: (copyIds: number[], change: Parameters<typeof library.books.bulk>[1]) => library.books.bulk(copyIds, change),
+    undoBulk: (done: Parameters<typeof library.books.undoBulk>[0]) => library.books.undoBulk(done),
     addCopy: (bookId: number, copy: CopyInput) => library.books.addCopy(bookId, copy),
     updateCopy: (id: number, copy: CopyInput) => library.books.updateCopy(id, copy),
     setStatus: (id: number, status: CopyStatus) => library.books.setStatus(id, status, userId()),
+    setLabelled: (ids: number[]) => library.books.setLabelled(ids),
     removeCopy: (id: number) => library.books.removeCopy(id),
     origins: () => library.books.origins(),
     fromOrigin: (origin: string) => library.books.fromOrigin(origin),
@@ -116,6 +148,27 @@ export function createApi(library: Library, shell: Shell) {
     shelves: () => library.books.shelves(),
     place: (copyId: number, shelfId: number | null) => library.books.place(copyId, shelfId),
     count: (shelfId: number, copyIds: number[]) => library.books.count(shelfId, copyIds),
+  }
+
+  const covers = {
+    get: (bookId: number) => library.covers.get(bookId),
+    set: (bookId: number, image: Uint8Array) => library.covers.set(bookId, image),
+    remove: (bookId: number) => library.covers.remove(bookId),
+    counts: () => library.covers.counts(),
+    askNext: (after: number) => library.covers.askNext(after),
+    askOne: (bookId: number, again?: boolean) => library.covers.askOne(bookId, again),
+  }
+
+  const intake = {
+    list: () => library.intake.list(),
+    scan: (code: string, target: Parameters<typeof library.intake.scan>[1]) => library.intake.scan(code, target),
+    addCopy: (id: number) => library.intake.addCopy(id),
+    remove: (id: number) => library.intake.remove(id),
+    ask: () => library.intake.ask(),
+    askAgain: () => library.intake.askAgain(),
+    info: (code: string) => library.intake.info(code),
+    save: (id: number, change: Parameters<typeof library.intake.save>[1]) => library.intake.save(id, change),
+    saveFound: (ids: number[]) => library.intake.saveFound(ids),
   }
 
   const members = {
@@ -129,6 +182,10 @@ export function createApi(library: Library, shell: Shell) {
   }
 
   const importing = {
+    template: (type: 'student' | 'staff') => {
+      const name = type === 'student' ? 'Öğrenciler' : 'Personel'
+      return save('Boş şablonu kaydet', `awLIB ${name} şablonu.xlsx`, path => writeTemplate(path, name, MEMBER_TEMPLATES[type]))
+    },
     open: async (type: Exclude<MemberType, 'guest'>) => {
       const path = await shell.openFile('Listeyi seçin', EXCEL)
       if (!path) return null
@@ -150,20 +207,52 @@ export function createApi(library: Library, shell: Shell) {
     },
   }
 
+  const bookList = {
+    template: () => save('Boş şablonu kaydet', 'awLIB Kitaplar şablonu.xlsx', path => writeTemplate(path, 'Kitaplar', BOOK_TEMPLATE)),
+    open: async () => {
+      const path = await shell.openFile('Kitap listesini seçin', EXCEL)
+      if (!path) return null
+      bookFile = { path, file: readBooks(path), origin: '' }
+      return bookView()
+    },
+    remap: (map: BookMap) => {
+      const open = openBooks()
+      open.file = readBooks(open.path, map)
+      return bookView()
+    },
+    /** Where the rows that say nothing about it came from. */
+    setOrigin: (origin: string) => {
+      openBooks().origin = clean(origin)
+      return bookView()
+    },
+    /** The rows that will not be taken, with the reason, to be corrected and read again. */
+    saveProblems: () => {
+      const { file, origin } = openBooks()
+      const { problems } = library.bookList.plan(file.rows, origin)
+      const lines = new Map(problems.map(problem => [problem.row, problem.text]))
+      return save('Alınmayacak satırları kaydet', 'Alınmayan kitaplar.xlsx', path => writeTable(path, {
+        title: 'Alınmayan kitaplar', columns: [...file.columns, 'Sorun'],
+        rows: [...lines].map(([row, text]) => [...file.columns.map((_, index) => row.cells[index] ?? ''), text]),
+      }))
+    },
+    apply: (newShelves: boolean) => {
+      const { file, origin } = openBooks()
+      if (library.bookList.plan(file.rows, origin).groups.length === 0) throw new UserError('Listede alınacak kitap yok.')
+      library.backups.safety(library.store)
+      const result = library.bookList.apply(file.rows, origin, newShelves)
+      bookFile = null
+      return result
+    },
+  }
+
   const reports = {
     overdue: () => library.books.overdue(),
+    waiting: () => library.waiting.all(),
+    clearance: (group: string) => library.members.clearance(group),
     summary: () => library.books.summary(),
+    bySubject: () => library.books.bySubject(),
     ranking: (kind: 'books' | 'students' | 'classes', from: string, to: string) => library.books.ranking(kind, from, to),
-    exportTable: async (table: Table) => {
-      const path = await shell.saveFile('Excel dosyası olarak kaydet', `${table.title}.xlsx`, [{ name: 'Excel', extensions: ['xlsx'] }])
-      if (!path) return false
-      try {
-        writeTable(path, table)
-      } catch {
-        throw new UserError('Dosya yazılamadı. Aynı dosya Excel\'de açık olabilir.')
-      }
-      return true
-    },
+    exportTable: (table: Table) => save('Excel dosyası olarak kaydet', `${table.title}.xlsx`, path => writeTable(path, table)),
   }
 
   const settings = {
@@ -184,7 +273,12 @@ export function createApi(library: Library, shell: Shell) {
   }
 
   const backup = {
-    state: () => library.backupState(),
+    state: () => {
+      const { auto, sentAt, problem } = library.catalog.state()
+      // A computer without internet for a day is no news; a week is.
+      const old = !sentAt || daysBetween(sentAt, library.store.today()) >= 7
+      return { ...library.backupState(), catalogLate: auto && problem !== '' && old }
+    },
     now: () => library.backup(),
     list: () => library.backups.list(),
     chooseFolder: async () => {
@@ -205,12 +299,21 @@ export function createApi(library: Library, shell: Shell) {
     },
   }
 
+  /** The web catalogue; only an administrator sets it up. */
+  const catalog = {
+    state: () => library.catalog.state(),
+    save: (input: Parameters<typeof library.catalog.save>[0]) => library.catalog.save(input),
+    send: () => library.sendCatalog(),
+    disconnect: () => library.catalog.disconnect(),
+    open: () => shell.openExternal(library.catalog.state().address),
+  }
+
   const update = {
     check: () => shell.checkUpdate(),
     install: () => shell.installUpdate(),
   }
 
-  return { session, desk, books, members, importing, reports, settings, backup, update }
+  return { session, desk, books, covers, intake, members, importing, bookList, reports, settings, backup, catalog, update }
 }
 
 export type Api = ReturnType<typeof createApi>
@@ -218,7 +321,9 @@ export type Api = ReturnType<typeof createApi>
 /** Calls that work before a login or while the screen is locked. */
 const OPEN = new Set(['session.state', 'session.setup', 'session.login', 'session.logout', 'session.unlock', 'session.recover', 'session.rescueList', 'session.rescue', 'session.openSite'])
 const ADMIN = new Set([
-  'importing.open', 'importing.remap', 'importing.apply', 'backup.list', 'backup.chooseFolder', 'backup.clearFolder', 'backup.restore',
+  'importing.template', 'importing.open', 'importing.remap', 'importing.apply',
+  'bookList.template', 'bookList.open', 'bookList.remap', 'bookList.setOrigin', 'bookList.saveProblems', 'bookList.apply',
+  'backup.list', 'backup.chooseFolder', 'backup.clearFolder', 'backup.restore',
 ])
 
 export type Answer = { ok: true; value: unknown } | { ok: false; message: string; code: string; data: unknown }
@@ -233,7 +338,7 @@ export async function answer(api: Api, library: Library, name: unknown, values: 
       if (library.phase !== 'ready') throw new UserError('Kayıtlar açık değil.', 'session')
       if (library.locked) throw new UserError('Ekran kilitli.', 'session')
       if (!library.user && readSettings(library.store).loginRequired) throw new UserError('Giriş yapın.', 'session')
-      if ((group === 'settings' || ADMIN.has(name as string)) && library.user?.role !== 'admin') throw new UserError('Bu işlem için yönetici girişi gerekir.', 'admin')
+      if ((group === 'settings' || group === 'catalog' || ADMIN.has(name as string)) && library.user?.role !== 'admin') throw new UserError('Bu işlem için yönetici girişi gerekir.', 'admin')
     }
     return { ok: true, value: await calls[group]![method]!(...values) }
   } catch (error) {

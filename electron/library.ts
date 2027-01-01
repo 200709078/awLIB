@@ -1,32 +1,49 @@
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { Backups, checkBackup } from './backup.js'
+import { BookList } from './booklist.js'
 import { Books } from './books.js'
+import { Catalog, type CatalogPack, catalogPack, type PostFile } from './catalog.js'
+import { Covers } from './covers.js'
 import { UserError } from './errors.js'
+import { Intake } from './intake.js'
+import type { FetchBytes, FetchText } from './lookup.js'
 import { Loans } from './loans.js'
 import { Members } from './members.js'
 import { readSettings, readValue, writeValue } from './settings.js'
 import { Store } from './store.js'
 import { Users, type User } from './users.js'
+import { WaitingList } from './waiting.js'
 
 /** The open library: the database, its services, its backups and who is using it. */
 export class Library {
   readonly file: string
   readonly backups: Backups
+  readonly catalog: Catalog
   store!: Store
   users!: Users
   books!: Books
+  bookList!: BookList
   members!: Members
   loans!: Loans
+  intake!: Intake
+  waiting!: WaitingList
+  covers!: Covers
+  readonly #fetchText: FetchText
+  readonly #fetchBytes: FetchBytes
   user: User | null = null
   locked = false
   /** Why the database could not be opened; only a restore works then. */
   problem = ''
 
-  constructor(folder: string) {
+  /** `fetchText` reaches the internet for book information; without it every question goes unanswered. */
+  constructor(folder: string, fetchText: FetchText = () => Promise.reject(new Error('offline')), post: PostFile = () => Promise.reject(new Error('offline')), fetchBytes: FetchBytes = () => Promise.reject(new Error('offline'))) {
+    this.#fetchText = fetchText
+    this.#fetchBytes = fetchBytes
     mkdirSync(folder, { recursive: true })
     this.file = path.join(folder, 'awlib.db')
     this.backups = new Backups(path.join(folder, 'yedekler'))
+    this.catalog = new Catalog(folder, post)
     this.#open()
   }
 
@@ -42,8 +59,12 @@ export class Library {
     }
     this.users = new Users(this.store)
     this.books = new Books(this.store)
+    this.bookList = new BookList(this.store, this.books)
     this.members = new Members(this.store, this.books)
     this.loans = new Loans(this.store, this.books)
+    this.waiting = new WaitingList(this.store, this.books)
+    this.covers = new Covers(this.store, this.#fetchText, this.#fetchBytes)
+    this.intake = new Intake(this.store, this.books, this.#fetchText)
   }
 
   get phase(): 'broken' | 'setup' | 'ready' {
@@ -111,6 +132,23 @@ export class Library {
   #copy(source: string, target: string): void {
     this.backups.copyFile(source, target)
     checkBackup(target)
+  }
+
+  /** Sends the web catalogue now; gives how many books it has. */
+  sendCatalog(): Promise<number> {
+    return this.catalog.send(catalogPack(this.store, this.books, this.covers))
+  }
+
+  /** Closes the library and gives the catalogue that still has to be sent, if any: the records are safe before the internet is waited for. */
+  closeWithCatalog(): CatalogPack | null {
+    let pack: CatalogPack | null = null
+    try {
+      if (this.phase === 'ready') pack = this.catalog.prepare(this.store, this.books, this.covers)
+    } catch (error) {
+      console.error(error)
+    }
+    this.close()
+    return pack
   }
 
   close(): void {

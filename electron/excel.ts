@@ -22,7 +22,7 @@ const HEADERS: Record<keyof ColumnMap, string[]> = {
   duty: ['gorev', 'gorevi', 'unvan', 'unvani', 'brans', 'bransi'],
 }
 
-const headerKey = (cell: string): string => fold(cell).replace(/[^a-z0-9]/g, '')
+export const headerKey = (cell: string): string => fold(cell).replace(/[^a-z0-9]/g, '')
 
 /** CSV from a Turkish Windows is either UTF-8 or windows-1254. */
 function decodeText(data: Buffer): string {
@@ -33,14 +33,29 @@ function decodeText(data: Buffer): string {
   }
 }
 
-function readSheets(path: string): Sheet[] {
+/** The sheet of our own templates that explains the columns; it is never read as data. */
+const HELP_SHEET = 'Açıklama'
+
+/** With `blank` the empty rows stay, so a row's place is its line in the file. */
+export function readSheets(path: string, blank = false): { name: string; rows: Sheet; first: number }[] {
   try {
     const book = /\.(csv|txt)$/i.test(path)
       ? XLSX.read(decodeText(readFileSync(path)), { type: 'string', dense: true, raw: true })
       : XLSX.read(readFileSync(path), { dense: true })
-    return book.SheetNames
-      .map(name => XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[name]!, { header: 1, raw: false, defval: '', blankrows: false }))
-      .map(rows => rows.map(row => Array.from(row, clean)))
+    return book.SheetNames.filter(name => name !== HELP_SHEET).map(name => {
+      const sheet = book.Sheets[name]!
+      const read = (raw: boolean): unknown[][] => XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw, defval: '', blankrows: blank })
+      const values = read(true)
+      return {
+        name,
+        first: XLSX.utils.decode_range(sheet['!ref'] ?? 'A1').s.r + 1,
+        // Excel shows a barcode kept as a number as 9.78605E+12; its digits are in the value.
+        rows: read(false).map((row, at) => Array.from(row, (cell, index) => {
+          const value = values[at]?.[index]
+          return typeof value === 'number' && value >= 1e10 && Number.isSafeInteger(value) ? String(value) : clean(cell)
+        })),
+      }
+    })
   } catch {
     throw new UserError('Dosya okunamadı. Excel (.xlsx, .xls) ya da CSV dosyası seçin.')
   }
@@ -64,7 +79,7 @@ export function readList(path: string, type: 'student' | 'staff', chosen?: Colum
   const needsNumber = type === 'student'
   const rows: ImportRow[] = []
   let first: { map: ColumnMap; columns: string[]; sheet: Sheet; at: number } | null = null
-  const sheets = readSheets(path).filter(sheet => sheet.length > 0)
+  const sheets = readSheets(path).map(sheet => sheet.rows).filter(rows => rows.length > 0)
   if (sheets.length === 0) throw new UserError('Dosyada dolu bir sayfa yok.')
 
   for (const sheet of sheets) {
@@ -112,4 +127,39 @@ export function writeTable(path: string, table: Table): void {
   const book = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(book, sheet, table.title.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Liste')
   writeFileSync(path, XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer)
+}
+
+export interface TemplateColumn { title: string; about: string; examples: string[]; width?: number }
+
+/** An empty list to fill in, and a second sheet that explains its columns with a few example rows. */
+export function writeTemplate(path: string, title: string, columns: TemplateColumn[]): void {
+  const names = columns.map(column => column.title)
+  const sheet = XLSX.utils.aoa_to_sheet([names])
+  sheet['!cols'] = columns.map(column => ({ wch: column.width ?? 16 }))
+  // Cells kept as text, so Excel leaves long barcodes and leading zeros alone.
+  const lines = 5000
+  for (let row = 1; row <= lines; row++) for (let column = 0; column < columns.length; column++) sheet[XLSX.utils.encode_cell({ r: row, c: column })] = { t: 's', v: '', z: '@' }
+  sheet['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lines, c: columns.length - 1 } })
+  const help = XLSX.utils.aoa_to_sheet([
+    ['Sütun', 'Ne yazılır?'], ...columns.map(column => [column.title, column.about]),
+    [], ['Yıldızlı sütunlar zorunlu, ötekiler boş bırakılabilir. Bu sayfa okunmaz.'],
+    [], ['Örnek:'], names, ...columns[0]!.examples.map((_, index) => columns.map(column => column.examples[index] ?? '')),
+  ])
+  help['!cols'] = [{ wch: 26 }, { wch: 70 }, ...columns.slice(2).map(() => ({ wch: 16 }))]
+  const book = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(book, sheet, title)
+  XLSX.utils.book_append_sheet(book, help, HELP_SHEET)
+  writeFileSync(path, XLSX.write(book, { type: 'buffer', bookType: 'xlsx', compression: true }) as Buffer)
+}
+
+export const MEMBER_TEMPLATES: Record<'student' | 'staff', TemplateColumn[]> = {
+  student: [
+    { title: 'Okul no *', about: 'Öğrencinin okul numarası.', examples: ['125', '126'] },
+    { title: 'Ad soyad *', about: 'Ad ve soyad birlikte.', examples: ['Ayşe Yılmaz', 'Mehmet Kaya'], width: 32 },
+    { title: 'Sınıf', about: '9/A gibi.', examples: ['9/A', '10/B'] },
+  ],
+  staff: [
+    { title: 'Ad soyad *', about: 'Ad ve soyad birlikte.', examples: ['Elif Demir', 'Hasan Çelik'], width: 32 },
+    { title: 'Görevi', about: 'Branş ya da görev.', examples: ['Matematik öğretmeni', 'Memur'], width: 28 },
+  ],
 }

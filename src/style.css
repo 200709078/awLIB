@@ -73,6 +73,12 @@ kbd { padding: 1px 6px; border: 1px solid var(--border); border-radius: 5px; bac
 .card { padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .empty { padding: 24px; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted); text-align: center; }
 
+/* Only the list moves; on a very low window the whole page does, so the list never vanishes. */
+.content:has(> .page--list) { padding-bottom: 20px; }
+.page--list { height: 100%; }
+.page--list > * { flex-shrink: 0; }
+.page--list > .list { flex: 0 1 auto; min-height: 260px; margin: 0 -4px; padding: 0 4px; overflow: auto; scroll-padding-top: 48px; }
+
 /* ---- Düğme ve alanlar ---- */
 .button { min-height: 40px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
 .button:hover:not(:disabled) { background: var(--back); }
@@ -97,9 +103,21 @@ textarea { resize: vertical; }
 .tabs button { min-height: 42px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none; cursor: pointer; }
 .tabs button.is-active { border-color: var(--accent); font-weight: 600; }
 
+.combo { position: relative; }
+.combo input { width: 100%; }
+.combo__list { position: absolute; z-index: 5; right: 0; left: 0; max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 24px rgb(0 0 0 / .2); }
+.combo__list button { display: block; width: 100%; min-height: 34px; padding: 4px 10px; border: 0; background: none; text-align: left; cursor: pointer; }
+.combo__list button.is-active, .combo__list button:hover { background: var(--accent-soft); }
+.notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+
 /* ---- Tablo ---- */
-.table-box { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
-table { width: 100%; border-collapse: collapse; }
+.table-box { max-height: 65vh; overflow: auto; scroll-padding-top: 48px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+/* Inside a list the list scrolls, not the table; "clip" keeps the corners round without catching the sticky heads. */
+.list .table-box { max-height: none; overflow: clip; border-top: 0; border-radius: 0 0 12px 12px; }
+/* The top line belongs to the heads: a border above them would scroll away and shift them. */
+.list thead th { border-top: 1px solid var(--border); }
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
+thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 th, td { padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
 tbody tr:last-child td { border-bottom: 0; }
 th { color: var(--muted); font-size: .85rem; white-space: nowrap; }
@@ -125,6 +143,15 @@ tr.is-clickable:hover { background: var(--back); }
 input.scan { width: 100%; min-height: 60px; padding: 0 18px; border: 2px solid var(--accent); font-size: 1.25rem; }
 .desk__card { min-height: 150px; justify-content: center; }
 .desk__idle { color: var(--muted); text-align: center; }
+/* A cover keeps its place while the picture comes. */
+.cover { flex: none; display: flex; align-items: center; justify-content: center; width: 72px; height: 108px; padding: 6px; border-radius: 5px; overflow: hidden; background: var(--cover); color: #fff; font-size: .7rem; font-weight: 700; line-height: 1.2; text-align: center; }
+.cover:has(img) { padding: 0; background: var(--back); }
+.cover img { width: 100%; height: 100%; object-fit: contain; }
+.cover span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 7; overflow-wrap: anywhere; }
+.desk__book, .book-head, .cover-edit { display: flex; align-items: flex-start; gap: 16px; }
+.desk__book > div:last-child, .book-head > div:last-child, .cover-edit > div:last-child { display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; }
+.desk__book > div:last-child { gap: 2px; }
+.book-head .cover, .cover-edit .cover { width: 120px; height: 180px; font-size: .9rem; }
 .desk__book h2 { font-size: 1.5rem; }
 .desk__lend, .desk__place { font-size: 1.2rem; }
 .desk__place { font-weight: 600; }
@@ -178,6 +205,8 @@ progress { width: 100%; }
 }
 #print { color: #000; }
 .print-table { font: 10pt/1.35 system-ui, sans-serif; }
+.print-table table { border-collapse: collapse; }
+.print-table thead th { position: static; background: none; }
 .print-table h1 { font-size: 15pt; }
 .print-table p { margin: 2mm 0 4mm; }
 .print-table thead { display: table-header-group; }
@@ -189,6 +218,31 @@ progress { width: 100%; }
 .label__school { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .label__title { max-width: 100%; overflow: hidden; font-size: 8pt; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
 .label__title--two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+.label--spine { justify-content: center; font-weight: 700; }
+.label__line { font-size: 12pt; line-height: 1.25; white-space: nowrap; }
+.code-list { break-after: page; font: 9pt/1.25 system-ui, sans-serif; }
+.code-list:last-child { break-after: auto; }
+.code-list h1 { margin-bottom: 4mm; font-size: 13pt; }
+.code-list__grid { display: grid; grid-template-columns: repeat(3, 1fr); }
+.code-list__item { display: flex; flex-direction: column; align-items: center; height: 22mm; padding: 1.5mm 3mm; border: 1px solid #bbb; break-inside: avoid; overflow: hidden; text-align: center; }
+.code-list__item strong { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.notes { display: grid; grid-template-columns: repeat(2, 1fr); font: 10pt/1.4 system-ui, sans-serif; }
+.note { display: flex; flex-direction: column; gap: 2mm; min-height: 54mm; padding: 5mm; border: 1px dashed #888; break-inside: avoid; }
+.note header { display: flex; justify-content: space-between; gap: 4mm; font-size: 8.5pt; }
+.note h1 { font-size: 12pt; }
+.note ul { margin: 0; padding-left: 5mm; }
+/* One card's measures; the bigger ones are the same card in a larger type. */
+.qr { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5em; overflow: hidden; padding: 1em; background: #fff; color: #000; font-family: system-ui, sans-serif; line-height: 1.25; text-align: center; }
+.qr svg { width: 15em; height: 15em; }
+.qr__school { font-weight: 600; }
+.qr__title { font-size: 1.35em; font-weight: 800; }
+.qr__address { font-weight: 700; overflow-wrap: anywhere; }
+.qr--card { font-size: 8.5pt; }
+.qr--half { font-size: 17pt; }
+.qr--poster { font-size: 25pt; }
+.qr-page { display: grid; width: 210mm; height: 296.5mm; }
+.qr-page .qr--card, .qr-page .qr--half { border: 1px dashed #bbb; }
+.qr-preview { align-self: center; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
 .label__bars { flex: 1; min-height: 6mm; max-height: 16mm; margin: 1mm 0 .5mm; }
 .label__bars svg { display: block; width: 100%; height: 100%; }
 .label__number { font-size: 8pt; letter-spacing: .3pt; white-space: nowrap; }

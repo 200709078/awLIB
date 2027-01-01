@@ -19,6 +19,17 @@ export const MEMBER_TYPES = { student: 'Öğrenci', staff: 'Personel', guest: 'D
 export const heading = (title: string, ...tools: (Node | false | null)[]): HTMLElement =>
   h('header', { class: 'page__header' }, h('h1', {}, title), h('div', { class: 'page__tools' }, tools))
 
+/** A page whose top (title, filters, column names) stays in place while only the list moves. */
+export function listPage(...parts: (Node | string)[]): HTMLElement {
+  const list = h('div', { class: 'list' }, parts.pop()!)
+  const page = h('div', { class: 'page page--list' }, parts, list)
+  // Another filter is another list: it starts from its first row.
+  for (const kind of ['input', 'change']) page.addEventListener(kind, event => {
+    if (!list.contains(event.target as Node)) list.scrollTop = 0
+  })
+  return page
+}
+
 export const badge = (text: string, kind: 'ok' | 'warn' | 'bad' | 'plain' = 'plain'): HTMLElement => h('span', { class: `badge badge--${kind}` }, text)
 
 /** A copy that is out of the library: ours was set apart, one from elsewhere was sent back. */

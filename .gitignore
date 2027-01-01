@@ -35,6 +35,11 @@ playwright-report/
 *.keystore
 *.p12
 
+# Web kataloğunun anahtarı ve sunucu ayarı asla depoya girmez
+.local/
+ayar.php
+web/katalog/katalog*.json
+
 # FTP yayın bilgileri (scripts/deploy-ftp.mjs) asla depoya girmez
 .env
 

@@ -135,6 +135,26 @@ Bu bölüm, belgenin öteki yerlerindeki iki okullu ifadelerin yerine geçer.
 - 0.1.0 ile oluşturulmuş kayıtlar açılışta kendiliğinden dönüşür: ikinci okulun kitaplarında okul adı "Nereden geldi"ye yazılır.
 - Simge: kitabın ortadaki katlama çizgisi kalktı, LIB ortalandı (kullanıcı isteği).
 
+### Okuldan gelen istekler (2026-12-31; onaylandı ve kodlandı, yayımlanmadı)
+
+Kullanıcı: son hâl bir yerde yayınlanmasın, başka değişiklikler çıkabilir. Program okula henüz kurulmadı.
+
+- **Süre uzatma (istek):** 15 gün ödünç + 15 gün uzatma; iki süre de ayarlardan değişir. Öneri: bir kez uzatılır, yeni tarih
+  eski son teslimin üstüne eklenir; kimin uzattığı saklanır; yanlış uzatma aynı gün geri alınır.
+- **Gecikme (karar):** kısıt ya da ceza yok; gecikmelerin kaydı tutulur (0.1.0'dan beri var: üye kartı, geçmiş, Gecikenler).
+- **Raflar (bilgi):** dolaplar 1, 2, 3…; raflar yukarıdan aşağıya 1, 2, 3…. Programdaki "Dolap 3 / Raf 1" düzeniyle aynı.
+- **Dewey (istek):** kitaplar Dewey'e göre gruplanacak. Öneri: kitapta "Dewey no" alanı, konu listesinden seçme, listede ve
+  raporda gruba göre süzme/sıralama, etikette gösterme. Alan boş bırakılabilir.
+- **Toplu kayıt (istek):** raf seçilip kitaplar okutulur; ISBN bilgisi internette varsa dolu gelir, yoksa kullanıcı girer.
+  Öneri: okutma internet yanıtını beklemez; bulunamayanlar "bilgi girilecek" diye listede kalır, sonra tamamlanır.
+  Kayıtlı kitap okutulursa yalnız yeri bu raf yapılır.
+- **ISBN var, etiket yok (öneri):** tek kopyalı kitaba etiket gerekmez, arka kapaktaki ISBN okutulur (program bunu bugün de
+  bulur). Etiket yalnız ISBN'i olmayan ve birden çok kopyası olan kitaplara basılır; program bunları "Etiket gerekenler" diye
+  süzer. Toplu kayıtta aynı ISBN yeniden okununca "ikinci kopya mı?" diye sorulur.
+- **Kaynak denemesi (2026-12-31):** Open Library anahtarsız çalışıyor; 12 Türkçe ISBN'in 10'unu buldu (çoğu bilinen roman,
+  oran okulda daha düşük olabilir), yanıtı 10 saniyeyi bulabiliyor, bazı adlarda Türkçe harfler eksik. Google Kitaplar
+  anahtarsız kota hatası veriyor. Bakanlık kütüphane kataloğu otomatik sorguyu engelliyor. Satış siteleri kullanılmayacak.
+
 ### İnternetten güncelleme (karar, 2026-12-30)
 
 - İnternet varsa açılışta yeni sürüm denetlenir; "Yeni sürüm var" denir, görevli onaylayınca indirilip kurulur. İnternet
@@ -177,7 +197,7 @@ Solda menü, sağda seçilen ekran. Program **Ödünç / İade** ekranıyla aç�
 - Alanlar: ad, yazar, yayınevi, basım yılı, ISBN, tür, yer (dolap / raf), nereden geldi, barkod, not. Zorunlu olan: ad (barkod boşsa program verir).
 - Ödünç geçmişi olan kitap silinmez; "kayıp" ya da "ayrılmış" yapılır.
 - Seçilen kitaplar için "Etiket bas".
-- "Toplu yerleştirme" ve "Raf sayımı" buradan açılır.
+- "Toplu kayıt" (toplu yerleştirmenin yerine geçti) ve "Raf sayımı" buradan açılır.
 
 ### 3. Üyeler
 
@@ -217,7 +237,7 @@ Solda menü, sağda seçilen ekran. Program **Ödünç / İade** ekranıyla aç�
 - Excel'den almadan, geri yüklemeden ve güncellemeden önce ayrıca yedek alınır.
 - Listede olmayan öğrenciler ancak görevli onaylarsa pasife alınır; liste okulun küçük bir bölümüyse kutu işaretsiz gelir.
 - Giriş zorunluluğu kapatılsa da ayarlar, Excel'den alma ve geri yükleme yönetici girişi ister.
-- Süre uzatma yok (açık konu).
+- Süre bir kez uzatılır; uzatmadan önceki gecikme günleri geçmişte kalır (2026-12-31).
 
 ## Kodlama adımları (karar, 2026-12-30)
 
@@ -241,16 +261,69 @@ Her adım kullanıcının açık onayıyla başlar; bitince denenir ve durulur.
 
 ## Açık konular
 
-- [ ] Mevcut iki programın adı ve sürümü; "Dışa aktar", "Excel" ya da "Yedekle" menüleri var mı (kullanıcı sonra
-  bildirecek).
-- [ ] Kesin kitap sayısı (acil değil, tasarımı etkilemiyor).
-- [ ] Kütüphane görevlisine sorulacak: süre uzatma var mı, gecikince ne yapılıyor?
+- [x] Mevcut iki program (fotoğraflar, 2026-12-31): "Kütüphane Takip Sistemi" (kitap, üye, ödünç sayısı 0) ve "Kütüphane
+  Programı 3.0" (yalnız "güncel kitap sayısı 4"). Biri hiç kullanılmıyor, ötekinde neredeyse kayıt yok (kullanıcı).
+  Öneri: 8. adım (eski kayıtların aktarılması) gereksiz; birkaç kitap elle girilir. Kullanıcı onayı bekliyor.
+- [x] Okulun kitapları (belki 300) ilk kez awLIB'e kaydedilecek; dijital liste yok, eski programdaki 3-5 kayıt alınmadı
+  (kullanıcı, 2026-12-31).
+- [x] Diğer okulun kitap listesi (kâğıt çıktı, 4140 kitap, 16.01.2023) fotoğraf ve tarayıcıyla Excel'e aktarıldı
+  (2027-01-01): 4140 kitabın hepsi, eksik sıra ve demirbaş no yok; 242 satır "Bakılacak" notlu. Listede barkod, demirbaş no, kitap adı, yazar ve kayıt tarihi var; Dewey,
+  yayınevi, yıl ve raf yok. Dosyalar depoya girmez.
+  Karar: Excel'e listedeki asıl yazım girer; belirgin hatalar veritabanına aktarırken düzeltilir (kullanıcı, 2027-01-01).
+- [x] Aynı okulun "Seçilen Dewey Koduna Ait Materyaller" çıktısı da tarandı (2027-01-01): kod 800 edebiyat (kullanıcı). Kâğıtta yalnız
+  2000-2488. sıralar var, başka kâğıt yok (kullanıcı); 489 kitap Excel'de "Dewey (listeden)" sütununda 800. Kalan kitapların Dewey'i boş.
+- [x] "Excel'den kitap al" kodlandı (onay 2027-01-01, yayımlanmadı). Kitaplar sayfasında, yalnız yönetici. Boş şablon indirilir;
+  sütunlar: Kitap adı (tek zorunlu), Yazar, Barkod, ISBN, Yayınevi, Basım yılı, Dewey, Dolap, Raf, Adet, Nereden geldi,
+  Demirbaş no (nota yazılır), Not. Şablona uymayan dosyada sütunlar ekranda seçilir. Önizleme vardır, önce yedek alınır,
+  sorunlu satırlar ayrı Excel'e kaydedilebilir, olmayan raflar onayla açılır, aynı kitabın kopyaları tek kitapta toplanır.
+- [x] Öğrenci ve personel aktarmada da boş Excel şablonu indirilir (istek 2027-01-01).
+- [x] Kullanıcının bilgisayarındaki awLIB'e aktarma yapıldı (2027-01-01): 2710 kitap, 4139 kopya, 345 öğrenci ve 32 personel
+  (aWa'nın yerel kopyasından ad, okul no, sınıf, görev). 529 satırda belirgin yazım hatası düzeltildi; Dewey 1395, yayınevi 631,
+  basım yılı 684 kitapta var. Raf girilmedi. Alınmayan tek satır: S. No 1974 (barkodu 548 ile aynı).
+- [ ] Okuldaki bilgisayar bu bilgisayarın yedeğinden kurulacak (kullanıcı, 2027-01-01). Geri yükleme boş bir kütüphanede denendi.
+- [ ] 4140 kitabın hepsi bu okulda mı, etiketlerdeki barkodlar listeyle aynı mı: 10-15 kitap okutularak bakılacak.
+- [x] Listelerde alt satırlara inerken sayfa başlığı, düğmeler, süzgeçler ve sütun adları sabit kalır (istek 2027-01-01, kodlandı,
+  yayımlanmadı): kitaplar, üyeler, gecikenler, raporlar, başka yerden gelenler, toplu kayıt, raf sayımı,
+  bugünkü işlemler, ayarlar. Pencerelerdeki uzun listelerde (ödünç geçmişi, Excel önizlemesi) sütun adları sabit kalır.
+- [x] Altı özellik kodlandı (onay 2027-01-01, yayımlanmadı; veritabanı şeması 4):
+  - **Sırt etiketi:** Dewey, yazarın soyadından üç harf, kitap adının ilk harfi. "Etiket bas" penceresinden seçilir, kâğıdı
+    ayarlardadır (varsayılan 65'lik). Yazarı boş ya da "Anonim" olan kitapta kitap adının üç harfi yazılır.
+  - **Topluca değiştir:** seçili kitaplara birden raf ve/veya Dewey; dolu Dewey istenirse korunur; son değişiklik geri alınır.
+  - **Üye barkodu:** 60000000 + kayıt numarası (sınıf ya da okul no değişince değişmez). A4 sınıf listesi ya da etiket olarak
+    basılır; Ödünç / İade ekranında okutulunca üye seçilir.
+  - **Gecikme notu:** Gecikenler sayfasından, üye başına bir küçük kâğıt.
+  - **İlişik kesme listesi:** raporlarda; sınıf, pasif üyeler, personel, dışarıdan; üzerindeki ve kaybettiği kitaplar.
+  - **Ayırtma:** ödünçteki kitap için sıra; iade alınırken ve kitap başkasına verilirken uyarır, engellemez.
+- [x] Otomatik yedek olduğu gibi kalıyor: her gün ve kapanışta, son 30 dosya (kullanıcı, 2027-01-01).
+- [x] Web kataloğu (onay ve yükleme izni 2027-01-01): `www.madematik.com/kutuphane/` yayında, 2710 kitap. Herkese açık; yalnız
+  kitabın bilgileri, kapağı, yeri ve raftaki kopya sayısı gider, üye bilgisi hiç gitmez. Telefon öncelikli. Laravel'den bağımsız:
+  `web/katalog/` (HTML, JS ve tek PHP ucu), `npm run katalog` ile yüklenir. Program kapanırken ve "Şimdi güncelle" ile
+  güncellenir (Ayarlar → Web kataloğu). Anahtar yalnız o bilgisayarda durur, yedeğe girmez; böylece kataloğu tek bilgisayar günceller.
+- [x] Katalog için QR kod yazdırma (istek 2027-01-01): Ayarlar → Web kataloğu; A4 afiş, yarım sayfa, küçük kart; başlığı değişir.
+- [x] Kitap ayrıntısı ve kapak görseli (istek ve onay 2027-01-01; veritabanı şeması 5, program yayımlanmadı):
+  - **Katalogda ayrıntı:** kitaba dokununca yer, kopya, yayınevi, yıl, ISBN; bu yazarın diğer kitapları ve aynı konudakiler.
+    Telefonun geri tuşu önceki kitaba, sonra listeye döner.
+  - **Kapak:** Ayarlar → Web kataloğu → "Kapakları getir" ISBN'i olan kitapların kapağını Open Library'den alır (yalnız ISBN gider);
+    kitap kartında "Kapak ekle" ile dosyadan ya da Ctrl+V ile elle konur. Bulunmayan bir daha sorulmaz. Yeni kitabınki kendiliğinden aranır.
+  - **Kapağı olmayan** kitap konusunun renginde, adı yazan sade bir kapakla görünür (listede baş harfiyle).
+  - Kapaklar veritabanında ve yedekte durur; kataloğa yalnız eksik olanlar gider, kaldırılan kapak siteden de silinir.
+- [ ] Okuldaki bilgisayarda Ayarlar → Web kataloğu'na anahtar yazılacak (`.local/katalog-anahtar.txt`, depoya girmez).
+- [x] Dewey listesi: okuldaki pano değil, gerçek Dewey sınıflandırması kullanılacak (kullanıcı, 2026-12-31).
+- [x] Dewey'in Türkiye uygulaması kullanılıyor (onay 2026-12-31). Fark: Türkçe edebiyat Türkiye'de 810, özgünde 894.35; Türk
+  dili 410 / 494.35. Öneri: Millî Kütüphane'nin Türkiye Bibliyografyası'ndaki kullanım (410 Türk dili, 810 Türkçe
+  edebiyat, 813 Türkçe roman ve hikâye). Çeviri roman yazıldığı dile göre: 823 İngilizce, 833 Almanca, 843 Fransızca,
+  891.73 Rusça.
+- [x] "Tür" alanının yerine Dewey geçti; eski tür bilgisi kitabın notuna taşınır. Numara elle de yazılabilir (813.42 gibi); zorunlu değil; sırt
+  etiketi sonraya bırakıldı.
+- [x] Yazıcı: Brother DCP-T520W (mürekkep tanklı, A4). Etiket baskısı bu yazıcıda henüz denenmedi.
+- [x] Süre uzatma 15+15 gün, gecikmede kısıt yok (2026-12-31).
 - [ ] İnternete yedekleme isteniyor mu?
 - [x] GitHub deposu (`200709078/awLIB`) herkese açıldı (2026-12-31).
 - [x] İlk sürüm (0.1.0) yayımlandı (2026-12-31).
 - [x] 0.1.1 (tek okul, yeni simge) 2026-12-31'de yayımlandı; Pardus'ta kurulu 0.1.0'dan program içi güncelleme çalıştı
   (kullanıcı denedi).
 - [ ] Windows'ta program içi güncelleme denenecek (kurulum yolu farklı).
-- [ ] Okuyucu kodu yazdıktan sonra Enter'a da basıyor mu (belgede alt satıra geçiyor mu)? İki durum da desteklenir.
+- [x] Okuyucu (NETUM, USB klavye gibi çalışıyor) koddan sonra Enter'a basıyor; Pardus'ta iki kitabın ISBN'ini doğru okudu
+  (2026-12-31). Okulun kendi etiketleri henüz denenmedi.
 - [ ] Etiket kâğıdının ölçüsü (A4 sayfada kaç etiket).
-- [ ] Kütüphanede dolap ve raflar şimdi numaralı mı, kitaplar neye göre dizili?
+- [x] Dolap ve raflar numaralı, kitaplar Dewey'e göre gruplanacak (2026-12-31).

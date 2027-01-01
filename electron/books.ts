@@ -1,4 +1,5 @@
 import { addDays, daysBetween } from '../shared/dates.js'
+import { deweyName, deweyNumber, GROUPS, groupOf } from '../shared/dewey.js'
 import { barcodeKey, clean, compareText, fold, isbn13 } from '../shared/text.js'
 import { UserError } from './errors.js'
 import { readValue, writeValue } from './settings.js'
@@ -12,7 +13,7 @@ export interface BookInput {
   publisher?: string
   year?: string
   isbn?: string
-  genre?: string
+  dewey?: string
   note?: string
 }
 /** `origin`: where a book that is not ours came from; empty for our own. */
@@ -24,14 +25,17 @@ export interface Copy {
   title: string
   author: string
   isbn: string
-  genre: string
+  dewey: string
   barcode: string
   origin: string
   shelfId: number | null
   place: string
   status: CopyStatus
-  loan: { id: number; memberId: number; member: string; className: string; loanedAt: string; dueOn: string; lateDays: number } | null
+  loan: { id: number; memberId: number; member: string; className: string; loanedAt: string; dueOn: string; lateDays: number; extended: boolean } | null
 }
+
+/** What a change of many books at once replaced, for undoing it. */
+export interface BulkChange { copies: { id: number; from: number | null; to: number | null }[]; books: { id: number; from: string; to: string }[] }
 
 export interface Shelf { id: number; cabinet: string; shelf: string; label: string; copies: number }
 export interface HistoryRow {
@@ -46,6 +50,9 @@ export interface HistoryRow {
   dueOn: string
   returnedAt: string | null
   outcome: 'returned' | 'lost' | null
+  extendedFrom: string | null
+  extendedAt: string | null
+  extendedBy: string | null
   loanedBy: string | null
   returnedBy: string | null
   lateDays: number
@@ -53,10 +60,15 @@ export interface HistoryRow {
 
 export const placeLabel = (cabinet: string | null, shelf: string | null): string => (cabinet === null ? '' : `Dolap ${cabinet} / Raf ${shelf}`)
 
+const FIRST_NUMBER = 70_000_001
+
+/** Shelf order: number, then author; books without a number last. */
+const compareDewey = (a: Copy, b: Copy): number => (a.dewey === b.dewey ? 0 : !a.dewey ? 1 : !b.dewey ? -1 : a.dewey < b.dewey ? -1 : 1) || compareText(a.author, b.author)
+
 const COPY_SQL = `
-  SELECT c.id, c.book_id AS bookId, b.title, b.author, b.isbn, b.genre, b.search, c.barcode, c.origin,
+  SELECT c.id, c.book_id AS bookId, b.title, b.author, b.isbn, b.dewey, b.search, c.barcode, c.origin,
     c.shelf_id AS shelfId, h.cabinet, h.shelf, c.status,
-    l.id AS loanId, l.member_id AS memberId, m.name AS member, m.class_name AS className, l.loaned_at AS loanedAt, l.due_on AS dueOn
+    l.id AS loanId, l.member_id AS memberId, m.name AS member, m.class_name AS className, l.loaned_at AS loanedAt, l.due_on AS dueOn, l.extended_from AS extendedFrom
   FROM copies c
   JOIN books b ON b.id = c.book_id
   LEFT JOIN shelves h ON h.id = c.shelf_id
@@ -65,7 +77,7 @@ const COPY_SQL = `
 
 type CopyRow = Omit<Copy, 'loan' | 'place'> & {
   search: string; cabinet: string | null; shelf: string | null
-  loanId: number | null; memberId: number; member: string; className: string; loanedAt: string; dueOn: string
+  loanId: number | null; memberId: number; member: string; className: string; loanedAt: string; dueOn: string; extendedFrom: string | null
 }
 
 export class Books {
@@ -76,11 +88,11 @@ export class Books {
   }
 
   #copy(row: CopyRow): Copy {
-    const { search: _search, cabinet, shelf, loanId, memberId, member, className, loanedAt, dueOn, ...copy } = row
+    const { search: _search, cabinet, shelf, loanId, memberId, member, className, loanedAt, dueOn, extendedFrom, ...copy } = row
     return {
       ...copy,
       place: placeLabel(cabinet, shelf),
-      loan: loanId === null ? null : { id: loanId, memberId, member, className, loanedAt, dueOn, lateDays: Math.max(0, daysBetween(dueOn, this.#store.today())) },
+      loan: loanId === null ? null : { id: loanId, memberId, member, className, loanedAt, dueOn, lateDays: Math.max(0, daysBetween(dueOn, this.#store.today())), extended: extendedFrom !== null },
     }
   }
 
@@ -95,13 +107,17 @@ export class Books {
   }
 
   /** Copies sent back to where they came from appear only when "withdrawn" is asked for. */
-  list(filter: { query?: string; status?: 'in' | 'out' | 'lost' | 'withdrawn' | ''; shelfId?: number | 'none' } = {}): Copy[] {
+  list(filter: { query?: string; status?: 'in' | 'out' | 'lost' | 'withdrawn' | 'label' | ''; shelfId?: number | 'none'; dewey?: string; sort?: 'title' | 'dewey' } = {}): Copy[] {
+    const needLabel = filter.status === 'label' ? this.#needLabel() : null
     const words = fold(filter.query ?? '').split(' ').filter(Boolean)
     const key = barcodeKey(filter.query ?? '')
     return this.#store.all<CopyRow>(COPY_SQL)
       .filter(row => {
         if (filter.shelfId === 'none' ? row.shelfId !== null : filter.shelfId && row.shelfId !== filter.shelfId) return false
-        if (filter.status) {
+        if (filter.dewey && (filter.dewey === 'none' ? row.dewey !== '' : filter.dewey === '800' ? row.dewey[0] !== '8' : groupOf(row.dewey) !== filter.dewey)) return false
+        if (needLabel) {
+          if (!needLabel.has(row.id)) return false
+        } else if (filter.status) {
           const status = row.status !== 'active' ? row.status : row.loanId === null ? 'in' : 'out'
           if (status !== filter.status) return false
         } else if (row.status === 'withdrawn' && row.origin) return false
@@ -109,7 +125,25 @@ export class Books {
         return words.every(word => search.includes(word)) || (key !== '' && barcodeKey(row.barcode).startsWith(key))
       })
       .map(row => this.#copy(row))
-      .sort((a, b) => compareText(a.title, b.title) || compareText(a.barcode, b.barcode))
+      .sort((a, b) => (filter.sort === 'dewey' ? compareDewey(a, b) : 0) || compareText(a.title, b.title) || compareText(a.barcode, b.barcode))
+  }
+
+  /**
+   * Copies that cannot be read without a label from this program: they carry a number it gave, and the ISBN
+   * on the cover is missing or shared with another copy. Printed ones are left out.
+   */
+  #needLabel(): Set<number> {
+    const next = this.#nextNumber()
+    return new Set(this.#store.all<{ id: number; barcode: string }>(`
+      SELECT c.id, c.barcode FROM copies c JOIN books b ON b.id = c.book_id
+      WHERE c.status = 'active' AND c.labelled_at IS NULL
+        AND (b.isbn = '' OR (SELECT count(*) FROM copies o JOIN books x ON x.id = o.book_id WHERE o.status = 'active' AND x.isbn = b.isbn) > 1)`)
+      .filter(row => /^\d{8}$/.test(row.barcode) && Number(row.barcode) >= FIRST_NUMBER && Number(row.barcode) < next).map(row => row.id))
+  }
+
+  /** Remembers that the labels of these copies were printed. */
+  setLabelled(ids: number[]): void {
+    this.#store.tx(() => { for (const id of ids) this.#store.update('copies', id, { labelled_at: this.#store.now() }) })
   }
 
   /** What a scanned or typed code points to: a copy's barcode first, then the ISBN on the back cover, then words. */
@@ -134,7 +168,7 @@ export class Books {
   }
 
   get(bookId: number): { book: Required<BookInput> & { id: number }; copies: Copy[]; history: HistoryRow[] } {
-    const book = this.#store.get<Required<BookInput> & { id: number }>('SELECT id, title, author, publisher, year, isbn, genre, note FROM books WHERE id = ?', bookId)
+    const book = this.#store.get<Required<BookInput> & { id: number }>('SELECT id, title, author, publisher, year, isbn, dewey, note FROM books WHERE id = ?', bookId)
     if (!book) throw new UserError('Kitap bulunamadı.')
     return { book, copies: this.copies('c.book_id = ?', bookId), history: this.history('c.book_id = ?', bookId) }
   }
@@ -143,15 +177,17 @@ export class Books {
     const today = this.#store.today()
     return this.#store.all<HistoryRow>(`
       SELECT l.id, l.copy_id AS copyId, b.title, c.barcode, l.member_id AS memberId, m.name AS member, m.class_name AS className,
-        l.loaned_at AS loanedAt, l.due_on AS dueOn, l.returned_at AS returnedAt, l.outcome, u1.name AS loanedBy, u2.name AS returnedBy
+        l.loaned_at AS loanedAt, l.due_on AS dueOn, l.returned_at AS returnedAt, l.outcome, u1.name AS loanedBy, u2.name AS returnedBy,
+        l.extended_from AS extendedFrom, l.extended_at AS extendedAt, u3.name AS extendedBy
       FROM loans l JOIN copies c ON c.id = l.copy_id JOIN books b ON b.id = c.book_id JOIN members m ON m.id = l.member_id
       LEFT JOIN users u1 ON u1.id = l.loaned_by LEFT JOIN users u2 ON u2.id = l.returned_by
+      LEFT JOIN users u3 ON u3.id = l.extended_by
       WHERE l.cancelled_at IS NULL AND ${where} ORDER BY l.loaned_at DESC, l.id DESC`, ...values)
-      .map(row => ({ ...row, lateDays: Math.max(0, daysBetween(row.dueOn, row.returnedAt ?? today)) }))
-  }
-
-  genres(): string[] {
-    return this.#store.all<{ genre: string }>(`SELECT DISTINCT genre FROM books WHERE genre <> ''`).map(row => row.genre).sort(compareText)
+      .map(row => ({
+        ...row,
+        // An extension does not wipe out the days it was already late.
+        lateDays: Math.max(0, daysBetween(row.dueOn, row.returnedAt ?? today), row.extendedFrom && row.extendedAt ? daysBetween(row.extendedFrom, row.extendedAt) : 0),
+      }))
   }
 
   #bookFields(input: BookInput): Required<BookInput> & { search: string } {
@@ -160,8 +196,10 @@ export class Books {
     const isbnText = clean(input.isbn)
     const isbn = isbnText ? isbn13(isbnText) : ''
     if (isbnText && !isbn) throw new UserError('ISBN geçerli değil. Yanlışsa düzeltin ya da boş bırakın.')
-    const book = { title, author: clean(input.author), publisher: clean(input.publisher), year: clean(input.year), isbn, genre: clean(input.genre), note: (input.note ?? '').trim() }
-    return { ...book, search: fold([book.title, book.author, book.publisher, book.genre, book.isbn].join(' ')) }
+    const dewey = deweyNumber(input.dewey ?? '')
+    if (dewey === null) throw new UserError('Dewey numarası 813 ya da 813.42 gibi yazılır. Listeden seçin ya da boş bırakın.')
+    const book = { title, author: clean(input.author), publisher: clean(input.publisher), year: clean(input.year), isbn, dewey, note: (input.note ?? '').trim() }
+    return { ...book, search: fold([book.title, book.author, book.publisher, deweyName(book.dewey), book.isbn].join(' ')) }
   }
 
   /** A new book with its first copy. The same title and author stops with "similar", so a copy can be added instead. */
@@ -179,8 +217,51 @@ export class Books {
   }
 
   update(bookId: number, book: BookInput): void {
-    this.get(bookId)
-    this.#store.update('books', bookId, { ...this.#bookFields(book) })
+    const before = this.get(bookId).book
+    const fields = this.#bookFields(book)
+    this.#store.tx(() => {
+      this.#store.update('books', bookId, { ...fields })
+      // What was found by another ISBN is another book's cover.
+      if (fields.isbn !== before.isbn) this.#store.run(`DELETE FROM covers WHERE book_id = ? AND source <> 'own'`, bookId)
+    })
+  }
+
+  /**
+   * Gives many copies a shelf, or their books a Dewey number, at once. What is undefined stays; `onlyEmpty`
+   * leaves the books that have a number alone. Gives back what was replaced.
+   */
+  bulk(copyIds: number[], change: { shelfId?: number | null; dewey?: string; onlyEmpty?: boolean }): BulkChange {
+    const dewey = change.dewey === undefined ? undefined : deweyNumber(change.dewey)
+    if (dewey === null) throw new UserError('Dewey numarası 813 ya da 813.42 gibi yazılır. Listeden seçin.')
+    const { shelfId } = change
+    if (shelfId && !this.#store.get('SELECT 1 FROM shelves WHERE id = ?', shelfId)) throw new UserError('Raf bulunamadı.')
+    if (shelfId === undefined && dewey === undefined) throw new UserError('Değiştirilecek bir bilgi seçin.')
+    return this.#store.tx(() => {
+      const chosen = copyIds.map(id => this.copy(id))
+      const done: BulkChange = { copies: [], books: [] }
+      if (shelfId !== undefined) done.copies = chosen.filter(copy => copy.shelfId !== shelfId).map(copy => ({ id: copy.id, from: copy.shelfId, to: shelfId }))
+      if (dewey !== undefined) {
+        const books = new Map(chosen.map(copy => [copy.bookId, copy.dewey]))
+        done.books = [...books].filter(([, from]) => from !== dewey && !(change.onlyEmpty && from)).map(([id, from]) => ({ id, from, to: dewey }))
+      }
+      for (const { id, to } of done.copies) this.#store.update('copies', id, { shelf_id: to })
+      for (const { id, to } of done.books) this.#setDewey(id, to)
+      return done
+    })
+  }
+
+  /** Puts the old values back, except where something else was written since. */
+  undoBulk(done: BulkChange): void {
+    this.#store.tx(() => {
+      for (const { id, from, to } of done.copies) {
+        if (this.#store.get('SELECT 1 FROM copies WHERE id = ? AND shelf_id IS ?', id, to)) this.#store.update('copies', id, { shelf_id: from })
+      }
+      for (const { id, from, to } of done.books) if (this.#store.get('SELECT 1 FROM books WHERE id = ? AND dewey = ?', id, to)) this.#setDewey(id, from)
+    })
+  }
+
+  #setDewey(bookId: number, dewey: string): void {
+    this.#store.update('books', bookId, { ...this.#bookFields({ ...this.get(bookId).book, dewey }) })
   }
 
   addCopy(bookId: number, input: CopyInput): number {
@@ -202,9 +283,13 @@ export class Books {
     return { origin, barcode, barcode_key: key, shelf_id: input.shelfId || null }
   }
 
+  #nextNumber(): number {
+    return Number(readValue(this.#store, 'nextBarcode') ?? FIRST_NUMBER)
+  }
+
   /** Eight digits, so the bars are short and a Turkish keyboard cannot change them; never a number in use. */
   #nextBarcode(): string {
-    let next = Number(readValue(this.#store, 'nextBarcode') ?? 70_000_001)
+    let next = this.#nextNumber()
     while (this.#store.get('SELECT 1 FROM copies WHERE barcode_key = ?', String(next))) next++
     writeValue(this.#store, 'nextBarcode', String(next + 1))
     return String(next)
@@ -230,7 +315,10 @@ export class Books {
     return this.#store.tx(() => {
       this.#store.run('DELETE FROM copies WHERE id = ?', copyId)
       const bookRemoved = !this.#store.get('SELECT 1 FROM copies WHERE book_id = ?', copy.bookId)
-      if (bookRemoved) this.#store.run('DELETE FROM books WHERE id = ?', copy.bookId)
+      if (bookRemoved) {
+        this.#store.run('DELETE FROM reservations WHERE book_id = ?', copy.bookId)
+        this.#store.run('DELETE FROM books WHERE id = ?', copy.bookId)
+      }
       return { bookRemoved }
     })
   }
@@ -287,8 +375,15 @@ export class Books {
     return added
   }
 
+  /** One shelf by its names; gives the one that is there already. */
+  addShelf(cabinet: string, shelf: string): number {
+    const present = this.shelves().find(row => fold(row.cabinet) === fold(cabinet) && fold(row.shelf) === fold(shelf))
+    return present?.id ?? this.#store.insert('shelves', { cabinet, shelf }, false)
+  }
+
   removeShelf(id: number): void {
     if (this.#store.get('SELECT 1 FROM copies WHERE shelf_id = ?', id)) throw new UserError('Rafta kayıtlı kitap var. Önce kitapların yerini değiştirin.')
+    if (this.#store.get('SELECT 1 FROM intake WHERE shelf_id = ?', id)) throw new UserError('Toplu kayıtta bu raf için bekleyen kitap var.')
     this.#store.run('DELETE FROM shelves WHERE id = ?', id)
   }
 
@@ -332,6 +427,14 @@ export class Books {
         coalesce(sum(c.status = 'lost'), 0) AS lost, coalesce(sum(c.status = 'withdrawn' AND c.origin = ''), 0) AS withdrawn,
         coalesce(sum(c.origin <> '' AND NOT ${gone}), 0) AS borrowed, coalesce(sum(${gone}), 0) AS sentBack
       FROM copies c LEFT JOIN loans l ON l.copy_id = c.id AND l.returned_at IS NULL AND l.cancelled_at IS NULL`)!
+  }
+
+  /** Books of the library by main subject; the last row is those without a number. */
+  bySubject(): { no: string; name: string; count: number }[] {
+    const counts = new Map<string, number>()
+    for (const copy of this.list()) counts.set(groupOf(copy.dewey), (counts.get(groupOf(copy.dewey)) ?? 0) + 1)
+    return [...GROUPS.map(group => ({ ...group, name: group.no === '800' ? 'Edebiyat (Türkçe dışında)' : group.name })), { no: '', name: 'Dewey numarası boş' }]
+      .map(group => ({ ...group, count: counts.get(group.no) ?? 0 })).filter(group => group.count > 0)
   }
 
   /** Most read books, and the members and classes that read most, between two days (both included). */

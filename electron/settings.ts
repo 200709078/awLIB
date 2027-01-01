@@ -7,6 +7,8 @@ export interface Settings {
   /** Printed on the labels. */
   schoolName: string
   loanDays: number
+  /** Added once to a loan's due day; 0 means loans are not extended. */
+  extendDays: number
   maxLoans: number
   loginRequired: boolean
   /** Minutes without use before the screen locks; 0 never locks. */
@@ -15,11 +17,14 @@ export interface Settings {
   labelSheet: string
   labelCustom: LabelSheet
   labelShelf: boolean
+  /** The sheet for the labels on the spines. */
+  spineSheet: string
 }
 
 const DEFAULTS: Settings = {
   schoolName: '',
   loanDays: 15,
+  extendDays: 15,
   maxLoans: 3,
   loginRequired: true,
   lockMinutes: 10,
@@ -27,6 +32,7 @@ const DEFAULTS: Settings = {
   labelSheet: '3x8',
   labelCustom: { columns: 3, rows: 8, width: 70, height: 37, left: 0, top: 0.5, gapX: 0, gapY: 0 },
   labelShelf: false,
+  spineSheet: '5x13',
 }
 
 export function readValue(store: Store, key: string): string | undefined {
@@ -53,10 +59,11 @@ export function saveSettings(store: Store, change: Partial<Settings>): Settings 
   next.schoolName = clean(next.schoolName)
   if ('schoolName' in change && !next.schoolName) throw new UserError('Okulun adını yazın.')
   if (!whole(next.loanDays, 1, 365)) throw new UserError('Ödünç süresi 1 ile 365 gün arasında olmalı.')
+  if (!whole(next.extendDays, 0, 365)) throw new UserError('Uzatma süresi 0 ile 365 gün arasında olmalı.')
   if (!whole(next.maxLoans, 1, 100)) throw new UserError('En çok kitap sayısı 1 ile 100 arasında olmalı.')
   if (!whole(next.lockMinutes, 0, 240)) throw new UserError('Kilit süresi 0 ile 240 dakika arasında olmalı.')
-  if (next.labelSheet !== 'custom' && !LABEL_SHEETS[next.labelSheet]) throw new UserError('Etiket kâğıdı tanınmadı.')
-  if (next.labelSheet === 'custom' && sheetProblem(next.labelCustom)) throw new UserError(sheetProblem(next.labelCustom))
+  if ([next.labelSheet, next.spineSheet].some(name => name !== 'custom' && !LABEL_SHEETS[name])) throw new UserError('Etiket kâğıdı tanınmadı.')
+  if ([next.labelSheet, next.spineSheet].includes('custom') && sheetProblem(next.labelCustom)) throw new UserError(sheetProblem(next.labelCustom))
   store.tx(() => {
     for (const key of Object.keys(DEFAULTS) as (keyof Settings)[]) {
       if (key in change) writeValue(store, key, JSON.stringify(next[key]))

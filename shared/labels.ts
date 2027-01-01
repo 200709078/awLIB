@@ -28,3 +28,25 @@ export function sheetProblem(sheet: LabelSheet): string {
   if (sheet.top + sheet.rows * sheet.height + (sheet.rows - 1) * sheet.gapY > 297.5) return 'Etiketler sayfanın yüksekliğine (297 mm) sığmıyor.'
   return ''
 }
+
+/**
+ * A member's barcode: eight digits made from the record, so it stays the same when the class or the school
+ * number changes. Books count from 70000001, so the two never meet.
+ */
+const MEMBER_BASE = 60_000_000
+export const memberCode = (id: number): string => String(MEMBER_BASE + id)
+export const memberIdOf = (code: string): number => (/^6\d{7}$/.test(code) ? Number(code) - MEMBER_BASE : 0)
+
+const letters = (text: string): string => text.toLocaleUpperCase('tr').replace(/[^\p{L}\d]/gu, '')
+
+/**
+ * The lines of a spine label, as libraries write them: the Dewey number, the first three letters of the
+ * first author's surname, and the first letter of the title. A book without an author goes by its title.
+ */
+export function spineLines(book: { title: string; author: string; dewey: string }): string[] {
+  const first = book.author.split(/,| - | ve /iu)[0]!.trim()
+  const surname = letters(first.split(/\s+/).at(-1) ?? '')
+  const title = letters(book.title)
+  const byTitle = !surname || surname === 'ANONİM' || surname === 'KOLEKTİF'
+  return [book.dewey, byTitle ? title.slice(0, 3) : surname.slice(0, 3), byTitle ? '' : title.slice(0, 1).toLocaleLowerCase('tr')].filter(Boolean)
+}

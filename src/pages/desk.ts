@@ -1,9 +1,10 @@
 import { showDay } from '../../shared/dates'
 import { api, type Copy, type Member, type Standing } from '../api'
-import { app, badge, heading, MEMBER_TYPES, memberLine, originText } from '../app'
+import { app, badge, heading, listPage, MEMBER_TYPES, memberLine, originText } from '../app'
 import { button, guard, h, later, showError, table, toast } from '../ui/dom'
+import { coverBox } from '../ui/cover'
 import { catchTyping, listenScanner } from '../ui/scan'
-import { newBook, openBook } from './books'
+import { newBook, openBook, reserve } from './books'
 import { editMember, openMember } from './members'
 
 /** Without a new book for this long, the chosen member is let go, so the next person's book is not lent to them. */
@@ -16,13 +17,18 @@ export function deskPage(): HTMLElement {
   let forgetTimer = 0
   /** Only the newest scan may draw the card. */
   let turn = 0
+  /** The book on the card that still looks for a member; a member barcode is read for it. */
+  let pending: Copy | null = null
 
   const scan = h('input', { type: 'text', class: 'scan', placeholder: 'Kitabın barkodunu okutun ya da kitap adı yazıp Enter’a basın', 'aria-label': 'Kitap barkodu ya da adı', autocomplete: 'off' })
   const card = h('section', { class: 'card desk__card', 'aria-live': 'polite' })
   const memberBox = h('section', { class: 'card desk__member' })
   const todayBox = h('section', {})
 
-  const idle = (): void => card.replaceChildren(h('p', { class: 'desk__idle' }, 'Kitap okutulunca burada görünür. Raftaysa ödünç verilir, ödünçteyse iade alınır.'))
+  const idle = (): void => {
+    pending = null
+    card.replaceChildren(h('p', { class: 'desk__idle' }, 'Kitap okutulunca burada görünür. Raftaysa ödünç verilir, ödünçteyse iade alınır. Üye barkodu okutulursa üye seçilir.'))
+  }
 
   const primary = (label: string, action: () => unknown): HTMLButtonElement => {
     const drawnAt = performance.now()
@@ -126,13 +132,17 @@ export function deskPage(): HTMLElement {
 
   // ---- Kitap ----
 
-  const bookHead = (copy: Copy): HTMLElement => h('div', { class: 'desk__book' },
+  const bookHead = (copy: Copy): HTMLElement => h('div', { class: 'desk__book' }, coverBox({ id: copy.bookId, title: copy.title, dewey: copy.dewey }), h('div', {},
     h('h2', {}, copy.title), h('p', {}, [copy.author, originText(copy)].filter(Boolean).join(' · ')),
     h('p', { class: 'muted' }, `Barkod ${copy.barcode}`, copy.place && ` · Yeri: ${copy.place}`),
-  )
+  ))
+
+  const names = (rows: { member: string; className: string; since: string }[]): string => rows.map(row => `${memberLine({ name: row.member, className: row.className })} (${showDay(row.since)})`).join(', ')
 
   const show = async (copy: Copy): Promise<void> => {
-    const tools = (...buttons: Node[]): HTMLElement => h('div', { class: 'actions' }, button('Kitap kartı', async () => {
+    const waiting = await api.desk.waiting(copy.bookId)
+    pending = null
+    const tools = (...buttons: (Node | false)[]): HTMLElement => h('div', { class: 'actions' }, button('Kitap kartı', async () => {
       await openBook(copy.bookId)
       await reload(copy.id)
     }), ...buttons)
@@ -152,19 +162,31 @@ export function deskPage(): HTMLElement {
         toast(`İade alındı: ${copy.title}`)
         letGo()
         await drawToday()
+        const next = waiting.find(row => row.memberId !== loan.memberId)
         card.replaceChildren(h('p', { class: 'done' }, '✓ İade alındı'), bookHead(returned),
-          h('p', { class: 'desk__place' }, copy.place ? `Yeri: ${copy.place}` : 'Yeri kayıtlı değil.'))
+          next ? h('p', { class: 'warning' }, `Rafa koymayın, bu kitabı bekleyen var: ${names(waiting)}`) : h('p', { class: 'desk__place' }, copy.place ? `Yeri: ${copy.place}` : 'Yeri kayıtlı değil.'),
+          next ? h('div', { class: 'actions' }, button(`${next.member} için ödünç ver`, async () => choose(next.memberId, await api.desk.copy(copy.id)))) : '')
         scan.focus()
       })
       card.replaceChildren(bookHead(copy),
         h('p', { class: loan.lateDays > 0 ? 'warning warning--bad' : 'warning warning--info' }, h('strong', {}, memberLine({ name: loan.member, className: loan.className })),
-          ` üzerinde. Veriliş ${showDay(loan.loanedAt)}, son teslim ${showDay(loan.dueOn)}`, loan.lateDays > 0 ? `; ${loan.lateDays} gün gecikti.` : '.'),
-        tools(back))
+          ` üzerinde. Veriliş ${showDay(loan.loanedAt)}, son teslim ${showDay(loan.dueOn)}`, loan.extended && ' (uzatıldı)', loan.lateDays > 0 ? `; ${loan.lateDays} gün gecikti.` : '.'),
+        waiting.length > 0 ? h('p', { class: 'warning' }, `Bekleyenler: ${names(waiting)}`) : '',
+        tools(button('Ayırt', async () => {
+          await reserve(copy.bookId)
+          await reload(copy.id)
+        }), app.state.settings!.extendDays > 0 && !loan.extended && button('Süreyi uzat', async () => {
+          const extended = await api.desk.extend(copy.id)
+          toast(`Süre uzatıldı. Yeni son teslim: ${showDay(extended.loan!.dueOn)}`)
+          await Promise.all([show(extended), drawToday()])
+        }), back))
       back.focus()
       return
     }
+    pending = copy
+    const others = waiting.length > 0 && !waiting.some(row => row.memberId === standing?.member.id) ? h('p', { class: 'warning' }, `Bu kitabı bekleyen var: ${names(waiting)}`) : ''
     if (!standing) {
-      card.replaceChildren(bookHead(copy), h('p', {}, 'Kitap rafta. Kime verilecek?'), picker(copy), tools())
+      card.replaceChildren(bookHead(copy), others, h('p', {}, 'Kitap rafta. Kime verilecek?'), picker(copy), tools())
       return
     }
     const { member } = standing
@@ -176,7 +198,7 @@ export function deskPage(): HTMLElement {
       await Promise.all([choose(member.id), drawToday()])
     })
     card.replaceChildren(bookHead(copy),
-      h('p', { class: 'desk__lend' }, h('strong', {}, memberLine(member)), ' alacak. Son teslim ', h('strong', {}, showDay(due))),
+      h('p', { class: 'desk__lend' }, h('strong', {}, memberLine(member)), ' alacak. Son teslim ', h('strong', {}, showDay(due))), others,
       tools(button('Başka üye', async () => {
         letGo()
         await show(copy)
@@ -196,6 +218,15 @@ export function deskPage(): HTMLElement {
     scan.value = ''
     const { by, copies } = await api.desk.find(code)
     if (mine !== turn) return
+    if (by === 'none') {
+      const member = await api.desk.memberByCode(code)
+      if (member) {
+        const copy = pending
+        if (!copy) idle()
+        return choose(member.id, copy ?? undefined)
+      }
+    }
+    pending = null
     keep()
     if (copies.length === 1 && by !== 'text') return show(copies[0]!)
     if (copies.length > 0) {
@@ -222,7 +253,7 @@ export function deskPage(): HTMLElement {
     const count = (kind: string): number => rows.filter(row => row.kind === kind).length
     todayBox.replaceChildren(h('h2', {}, 'Bugünkü işlemler ', h('small', { class: 'muted' }, `${count('loan')} ödünç, ${count('return')} iade`)), table([
       { title: 'Saat', cell: row => row.at.slice(11, 16) },
-      { title: 'İşlem', cell: row => ({ loan: badge('Ödünç', 'warn'), return: badge('İade', 'ok'), lost: badge('Kayıp', 'bad') })[row.kind] },
+      { title: 'İşlem', cell: row => ({ loan: badge('Ödünç', 'warn'), return: badge('İade', 'ok'), lost: badge('Kayıp', 'bad'), extend: badge('Uzatma') })[row.kind] },
       { title: 'Kitap', cell: row => row.title },
       { title: 'Üye', cell: row => memberLine({ name: row.member, className: row.className }) },
       { title: 'Görevli', cell: row => row.by ?? '' },
@@ -243,5 +274,5 @@ export function deskPage(): HTMLElement {
   drawMember()
   drawToday().catch(showError)
   queueMicrotask(() => scan.focus())
-  return h('div', { class: 'page' }, heading('Ödünç / İade'), scan, memberBox, card, todayBox)
+  return listPage(heading('Ödünç / İade'), scan, memberBox, card, todayBox)
 }

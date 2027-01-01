@@ -2,7 +2,7 @@ import { showMoment } from '../../shared/dates'
 import { h } from './dom'
 
 /** Prints a node by itself; the page style is written for this print only. */
-export function printNode(node: Node, pageStyle: string): void {
+export function printNode(node: Node, pageStyle: string, after?: () => void): void {
   const host = document.querySelector('#print')!
   const style = h('style', {}, `@page { ${pageStyle} }`)
   host.replaceChildren(style, node)
@@ -10,6 +10,7 @@ export function printNode(node: Node, pageStyle: string): void {
   window.addEventListener('afterprint', () => {
     host.replaceChildren()
     document.title = title
+    after?.()
   }, { once: true })
   window.print()
 }

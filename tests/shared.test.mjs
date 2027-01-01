@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { deweyName, deweyNumber, findSubjects, SUBJECTS } from '../dist-electron/shared/dewey.js'
 import { code128Svg, code128Values } from '../dist-electron/shared/code128.js'
 import { addDays, daysBetween, schoolYearStart, showDay } from '../dist-electron/shared/dates.js'
 import { LABEL_SHEETS, sheetProblem } from '../dist-electron/shared/labels.js'
@@ -56,4 +57,15 @@ test('güncelleme: sürüm karşılaştırma ve sağlama', () => {
   const hash = 'a'.repeat(64)
   assert.equal(sumOf(`${hash}  awLIB-win-x64.exe\n`, 'awLIB-win-x64.exe'), hash)
   assert.equal(sumOf(`${hash}  baska.exe\n`, 'awLIB-win-x64.exe'), '')
+})
+
+test('Dewey listesi ve numaralar', () => {
+  assert.equal(new Set(SUBJECTS.map(subject => subject.no)).size, SUBJECTS.length)
+  assert.deepEqual(SUBJECTS.map(subject => subject.no), SUBJECTS.map(subject => subject.no).sort())
+  assert.ok(SUBJECTS.every(subject => deweyNumber(subject.no) === subject.no && subject.name))
+  for (let no = 0; no < 100; no++) if (no !== 4) assert.ok(SUBJECTS.some(subject => subject.no === `${String(no).padStart(2, '0')}0`), `${no}0 bölümü`)
+  assert.deepEqual(['', ' 813 ', '813,42', '813 Türkçe roman', '81', 'roman', '8134'].map(deweyNumber), ['', '813', '813.42', '813', null, null, null])
+  assert.deepEqual([deweyName('813.42'), deweyName('514'), deweyName('891.733')], ['Türkçe roman ve hikâye', 'Matematik', 'Rusça roman ve hikâye'])
+  assert.ok(findSubjects('turkce roman').some(subject => subject.no === '813'))
+  assert.deepEqual(findSubjects('813').map(subject => subject.no), ['813'])
 })

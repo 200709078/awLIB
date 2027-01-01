@@ -144,3 +144,74 @@ test('kapanınca günün yedeği yenilenir', t => {
   assert.equal(again.books.list().length, 1)
   again.store.close()
 })
+
+test('Excel’den kitap: kopyaları toplar, sorunlu satırı ayırır, rafı onayla açar, yeniden alınca eklemez', async t => {
+  const lib = open(t)
+  lib.library.books.addCabinet('A', 2)
+  addBook(lib, 'Kayıtlı Kitap', { author: 'Eski Yazar', barcode: 'VAR-1' })
+  sheetFile(lib, 'kitap.xlsx', [
+    ['S. No', 'Barkod No', 'D. No', 'Materyal Adı', 'Eser Sahibi', 'Dewey (listeden)', 'Dolap', 'Raf', 'Adet', 'ISBN'],
+    [1, 9789750719387, 11, 'Küçük Prens', 'Saint-Exupéry', 843, 'Dolap a', '1', '', ''],
+    [2, '9789750719387', 12, 'Başka Ad', 'Biri', '', '', '', '', ''],
+    [3, '70000001', 13, 'KÜÇÜK PRENS', 'Saint-Exupéry', '', 'B', 'Raf 4', '', ''],
+    [4, '', 14, 'Üç Kopya', '', '4', 'B', '4', 3, '123'],
+    [5, 'X-5', 15, '', 'Adsız', '', '', '', '', ''],
+    [6, 'VAR-1', 16, 'Kayıtlı Kitap', 'Eski Yazar', '', '', '', '', ''],
+    [7, 'VAR-2', 17, 'Kayıtlı Kitap', 'Eski Yazar', 'abc', 'B', '', '', ''],
+    [],
+    [8, 'VAR-1', 18, 'Bambaşka', '', '', '', '', '', ''],
+  ])
+  const view = await lib.call('bookList.open')
+  const { plan } = view
+  assert.equal(view.count, 8)
+  assert.deepEqual([plan.add, plan.extend, plan.copies, plan.unnumbered, plan.already, plan.newShelves],
+    [['Küçük Prens · Saint-Exupéry (2 kopya)', 'Üç Kopya (3 kopya)'], ['Kayıtlı Kitap · Eski Yazar'], 6, 3, 1, ['Dolap B / Raf 4']])
+  assert.deepEqual(plan.problems.map(text => text.split(':')[0]), ['3. satır, Başka Ad', '6. satır', '10. satır, Bambaşka'])
+  assert.equal(plan.warnings.length, 3)
+  assert.equal(lib.library.books.shelves().length, 2, 'önizleme kayıt değiştirmez')
+
+  lib.picks.save = path.join(lib.folder, 'sorunlu.xlsx')
+  assert.equal(await lib.call('bookList.saveProblems'), true)
+  const saved = XLSX.utils.sheet_to_json(XLSX.read(readFileSync(lib.picks.save)).Sheets['Alınmayan kitaplar'], { header: 1, defval: '' })
+  assert.deepEqual([saved.length, saved[1][1], saved[1][3], saved[0].at(-1)], [4, '9789750719387', 'Başka Ad', 'Sorun'])
+
+  assert.deepEqual(await lib.call('bookList.apply', true), { books: 2, copies: 6, shelves: 1 })
+  const rows = lib.library.store.all('SELECT b.title, b.isbn, b.dewey, b.note, c.barcode, s.cabinet, s.shelf FROM copies c JOIN books b ON b.id = c.book_id LEFT JOIN shelves s ON s.id = c.shelf_id ORDER BY b.id, c.id')
+  const prens = rows.filter(row => row.title === 'Küçük Prens')
+  assert.deepEqual(prens.map(row => [row.barcode, row.cabinet, row.shelf]), [['9789750719387', 'A', '1'], ['70000001', 'B', '4']])
+  assert.deepEqual([prens[0].isbn, prens[0].dewey, prens[0].note], ['9789750719387', '843', 'Demirbaş no: 11 (9789750719387), 13 (70000001)'])
+  const three = rows.filter(row => row.title === 'Üç Kopya')
+  assert.deepEqual([three.length, new Set(three.map(row => row.barcode)).size, three[0].dewey, three.some(row => row.barcode === '70000001')], [3, 3, '004', false])
+  await assert.rejects(lib.call('bookList.apply', true), /dosya seçin/)
+})
+
+test('kitap şablonu boş liste olarak iner, doldurulunca sorunsuz okunur; üye şablonları da öyle', async t => {
+  const lib = open(t)
+  lib.picks.save = lib.picks.file = path.join(lib.folder, 'sablon.xlsx')
+  const fill = (...rows) => {
+    const book = XLSX.read(readFileSync(lib.picks.save))
+    assert.equal(book.SheetNames[1], 'Açıklama')
+    XLSX.utils.sheet_add_aoa(book.Sheets[book.SheetNames[0]], rows, { origin: 'A2' })
+    writeFileSync(lib.picks.file, XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }))
+  }
+  await lib.call('bookList.template')
+  assert.equal((await lib.call('bookList.open')).count, 0, 'örnek satırlar kitap sayılmaz')
+  fill(['Sefiller', 'Victor Hugo', '', '9789750719387', 'İş', '2010', '843', '1', '2', '2', 'X Lisesi', '77', 'Bağış'])
+  const view = await lib.call('bookList.open')
+  assert.ok(Object.values(view.map).every(index => index !== null), 'şablonun her sütunu tanınır')
+  assert.deepEqual([view.plan.add, view.plan.problems, view.plan.warnings], [['Sefiller · Victor Hugo (2 kopya)'], [], []])
+  await lib.call('importing.template', 'student')
+  fill(['12', 'Ayşe Şahin', '9/A'])
+  assert.deepEqual((await lib.call('importing.open', 'student')).plan.add.map(row => [row.schoolNo, row.name, row.className]), [['12', 'Ayşe Şahin', '9/A']])
+  await lib.call('importing.template', 'staff')
+  fill(['Elif Demir', 'Memur'])
+  assert.deepEqual((await lib.call('importing.open', 'staff')).plan.add.map(row => [row.name, row.duty]), [['Elif Demir', 'Memur']])
+})
+
+test('kitap listesinde kopyaların yayınevi farklıysa boş kalır, aynıysa yazılır', async t => {
+  const lib = open(t)
+  sheetFile(lib, 'kitap.xlsx', [['Kitap adı', 'Yazar', 'Yayınevi', 'Basım yılı'], ['Nutuk', 'Atatürk', 'Can', 2001], ['Nutuk', 'Atatürk', 'Alfa', 2001], ['NUTUK', 'Atatürk', 'Can', 2001]])
+  assert.equal((await lib.call('bookList.open')).plan.warnings.length, 1)
+  await lib.call('bookList.apply', true)
+  assert.deepEqual({ ...lib.library.store.get('SELECT publisher, year FROM books') }, { publisher: '', year: '2001' })
+})

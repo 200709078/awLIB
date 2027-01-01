@@ -128,7 +128,7 @@ test('0.1.0 kayıtları yeni düzene kayıpsız geçer', t => {
   const at = '2026-12-30 10:00:00'
   old.exec(`PRAGMA application_id = ${APPLICATION_ID}; PRAGMA user_version = 1;
     INSERT INTO schools VALUES (1, 'a', 'Bizim "Lise"', '${at}'), (2, 'b', 'Öteki Lise', '${at}');
-    INSERT INTO books (id, uid, title, search, created_at, updated_at) VALUES (1, 'c', 'Kitap', 'kitap', '${at}', '${at}');
+    INSERT INTO books (id, uid, title, genre, note, search, created_at, updated_at) VALUES (1, 'c', 'Kitap', 'Roman', 'Eski not', 'kitap', '${at}', '${at}');
     INSERT INTO copies VALUES (1, 'd', 1, 1, '5', '5', NULL, 'active', '${at}', '${at}'), (2, 'e', 1, 2, '5', '5', NULL, 'lost', '${at}', '${at}');
     INSERT INTO members (id, uid, type, name, search, created_at, updated_at) VALUES (1, 'f', 'guest', 'Veli', 'veli', '${at}', '${at}');
     INSERT INTO loans (id, uid, copy_id, member_id, loaned_at, due_on, updated_at) VALUES (1, 'g', 1, 1, '${at}', '2027-01-14', '${at}')`)
@@ -138,8 +138,111 @@ test('0.1.0 kayıtları yeni düzene kayıpsız geçer', t => {
   assert.equal(readSettings(store).schoolName, 'Bizim "Lise"')
   const copies = new Books(store).copies()
   assert.deepEqual(copies.map(copy => [copy.id, copy.origin, copy.status, copy.loan?.member]), [[1, '', 'active', 'Veli'], [2, 'Öteki Lise', 'lost', undefined]])
+  assert.equal(new Books(store).get(1).book.note, 'Eski not\nTür: Roman', 'eski tür notta saklanır')
   assert.throws(() => store.run('DELETE FROM copies WHERE id = 1'), /FOREIGN KEY/, 'bağlar denetleniyor')
   assert.equal(store.get('PRAGMA user_version').user_version, MIGRATIONS.length)
+})
+
+test('süre bir kez uzatılır; önceki gecikme silinmez; geri alınır', async t => {
+  const lib = open(t)
+  const { copyId } = addBook(lib, 'Kitap')
+  const member = addStudent(lib, 'Ali Kaya', '5')
+  await assert.rejects(lib.call('desk.extend', copyId), /görünmüyor/)
+  const loan = (await lib.call('desk.lend', copyId, member)).loan
+  assert.deepEqual([loan.dueOn, loan.extended], ['2026-10-20', false])
+  lib.day(10, 23)
+  const extended = (await lib.call('desk.extend', copyId)).loan
+  assert.deepEqual([extended.dueOn, extended.extended, extended.lateDays], ['2026-11-04', true, 0])
+  await assert.rejects(lib.call('desk.extend', copyId), /bir kez/)
+  assert.deepEqual((await lib.call('desk.today')).map(row => [row.kind, row.undoable, row.by]), [['extend', true, 'Yönetici']])
+  await lib.call('desk.undo', loan.id, 'extend')
+  assert.equal((await lib.call('desk.copy', copyId)).loan.dueOn, '2026-10-20')
+  await lib.call('settings.save', { extendDays: 7 })
+  assert.equal((await lib.call('desk.extend', copyId)).loan.dueOn, '2026-10-27')
+  lib.day(10, 25)
+  await lib.call('desk.giveBack', copyId)
+  const { history, lateReturns } = await lib.call('members.get', member)
+  assert.deepEqual([history[0].lateDays, history[0].extendedBy, lateReturns], [3, 'Yönetici', 1], 'uzatmadan önceki 3 gün gecikme kayıtlı')
+  await lib.call('desk.lend', copyId, member)
+  lib.day(12, 20)
+  await assert.rejects(lib.call('desk.extend', copyId), /çok gecikmiş/)
+  await lib.call('settings.save', { extendDays: 0 })
+  await assert.rejects(lib.call('desk.extend', copyId), /kapatılmış/)
+})
+
+test('Dewey: yazım, süzme, raf sırası, sayılar', async t => {
+  const lib = open(t)
+  const add = (title, author, dewey) => addBook(lib, title, { author, dewey })
+  add('Son', 'Zeki', '813.42'); add('İlk', 'Ali', '813.42'); add('Fizik', '', '530'); add('Hamlet', '', '822'); add('Boş', '', '')
+  assert.throws(() => add('X', '', 'roman'), /813\.42 gibi/)
+  const titles = async filter => (await lib.call('books.list', filter)).map(copy => copy.title)
+  assert.deepEqual(await titles({ sort: 'dewey' }), ['Fizik', 'İlk', 'Son', 'Hamlet', 'Boş'])
+  assert.deepEqual(await titles({ dewey: '810', sort: 'dewey' }), ['İlk', 'Son'])
+  assert.deepEqual((await titles({ dewey: '800' })).length, 3, '800 süzgeci Türkçe edebiyatı da içerir')
+  assert.deepEqual(await titles({ dewey: 'none' }), ['Boş'])
+  assert.deepEqual((await titles({ query: 'roman' })).length, 2, 'konu adıyla aranır')
+  assert.deepEqual((await lib.call('reports.bySubject')).map(row => [row.no, row.count]), [['500', 1], ['800', 1], ['810', 2], ['', 1]])
+})
+
+test('etiket gerekenler: ISBN yoksa ya da kopya birden çoksa, basılana kadar', async t => {
+  const lib = open(t)
+  addBook(lib, 'Tek, ISBN var', { isbn: '9780306406157' })
+  addBook(lib, 'Kendi barkodu var', { barcode: 'OKUL-1' })
+  const none = addBook(lib, 'ISBN yok').copyId
+  const two = addBook(lib, 'İki kopya', { isbn: '9789753638029' })
+  const second = await lib.call('books.addCopy', two.bookId, {})
+  const need = async () => (await lib.call('books.list', { status: 'label' })).map(copy => copy.id).sort()
+  assert.deepEqual(await need(), [none, two.copyId, second].sort())
+  await lib.call('books.setLabelled', [none, second])
+  assert.deepEqual(await need(), [two.copyId])
+  await lib.call('books.setStatus', second, 'lost')
+  assert.deepEqual(await need(), [], 'tek kalan kopya ISBN ile okunur')
+})
+
+const [KNOWN, UNKNOWN] = ['9789753638029', '9786259786285']
+const answerFor = isbn => ({ [`ISBN:${isbn}`]: { title: 'Kürk Mantolu Madonna', authors: [{ name: 'Sabahattin Ali' }], publishers: [{ name: 'YKY' }], publish_date: 'Jun 13, 2022' } })
+
+test('toplu kayıt: okutma, internetten doldurma, kaydetme', async t => {
+  const asked = []
+  let online = false
+  const lib = open(t, { fetchText: async url => {
+    asked.push(url)
+    if (!online) throw new Error('offline')
+    return JSON.stringify(answerFor(KNOWN))
+  } })
+  await lib.call('settings.addCabinet', '1', 2)
+  const [one, two] = await lib.call('books.shelves')
+  const target = { shelfId: one.id, dewey: '813', origin: '' }
+  await assert.rejects(lib.call('intake.scan', KNOWN, { shelfId: 0 }), /raf seçin/)
+  const { row } = await lib.call('intake.scan', KNOWN, target)
+  assert.deepEqual([row.state, row.dewey, row.shelfId], ['waiting', '813', one.id])
+  await lib.call('intake.scan', UNKNOWN, target)
+  assert.equal((await lib.call('intake.scan', 'ESKI-7', target)).row.state, 'missing', 'ISBN olmayan barkod da listeye girer')
+  assert.equal((await lib.call('intake.scan', KNOWN, target)).kind, 'again')
+  assert.equal(await lib.call('intake.ask'), false)
+  assert.equal((await lib.call('intake.list')).filter(item => item.state === 'waiting').length, 2, 'internet yokken bekler')
+  online = true
+  assert.equal(await lib.call('intake.ask'), true)
+  assert.match(asked.at(-1), /^https:\/\/openlibrary\.org\/api\/books\?bibkeys=ISBN:\d+,ISBN:\d+&/)
+  const rows = Object.fromEntries((await lib.call('intake.list')).map(item => [item.isbn || item.barcode, item]))
+  assert.deepEqual([rows[KNOWN].state, rows[KNOWN].title, rows[KNOWN].author, rows[KNOWN].year, rows[UNKNOWN].state], ['found', 'Kürk Mantolu Madonna', 'Sabahattin Ali', '2022', 'missing'])
+  await assert.rejects(lib.call('settings.removeShelf', one.id), /bekleyen/)
+
+  await lib.call('intake.addCopy', rows[KNOWN].id)
+  assert.equal(await lib.call('intake.saveFound', [rows[KNOWN].id]), 1)
+  const { copies } = await lib.call('desk.find', KNOWN)
+  assert.deepEqual(copies.map(copy => [copy.dewey, copy.place]), [['813', 'Dolap 1 / Raf 1'], ['813', 'Dolap 1 / Raf 1']])
+  await assert.rejects(lib.call('intake.save', rows['ESKI-7'].id, {}), /adı boş/)
+  assert.equal((await lib.call('intake.list')).length, 2, 'kaydedilemeyen kitap listede kalır')
+  const [saved] = await lib.call('intake.save', rows['ESKI-7'].id, { book: { title: 'Eski', isbn: '', dewey: '900' }, barcode: 'ESKI-7', shelfId: two.id, origin: 'Öteki' })
+  assert.deepEqual([saved.barcode, saved.place, saved.origin], ['ESKI-7', 'Dolap 1 / Raf 2', 'Öteki'])
+
+  const placed = await lib.call('intake.scan', 'ESKI-7', target)
+  assert.deepEqual([placed.kind, placed.from, placed.copy.shelfId], ['placed', two.id, one.id])
+  assert.equal((await lib.call('intake.scan', 'ESKI-7', target)).kind, 'here')
+  assert.equal((await lib.call('intake.scan', KNOWN, target)).kind, 'known', 'ISBN ile okunan kayıtlı kitap için sorulur')
+  assert.equal((await lib.call('intake.info', KNOWN)).title, 'Kürk Mantolu Madonna')
+  assert.equal(await lib.call('intake.info', UNKNOWN), null)
 })
 
 test('verilen numara kullanılan numaraları atlar; ISBN okutulunca kopyalar bulunur', async t => {

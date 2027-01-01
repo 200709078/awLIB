@@ -1,9 +1,11 @@
 import { showMoment } from '../../shared/dates'
 import { LABEL_SHEETS, type LabelSheet } from '../../shared/labels'
 import { api, type Settings, type Shelf } from '../api'
-import { app, badge, heading, isAdmin } from '../app'
+import { app, badge, heading, isAdmin, listPage } from '../app'
 import { button, confirmDialog, field, formDialog, guard, h, openDialog, select, showError, table, toast } from '../ui/dom'
+import { fetchCovers } from '../ui/cover'
 import { printNode } from '../ui/print'
+import { openQr } from '../ui/qr'
 import { aboutBox, askUpdate } from './about'
 
 const ROLES = { admin: 'Yönetici', staff: 'Görevli' } as const
@@ -65,8 +67,9 @@ const loanPart: Part = async () => {
   const settings = app.state.settings!
   const days = number(settings.loanDays, 1, 365)
   const max = number(settings.maxLoans, 1, 100)
-  return [section('Ödünç', h('form', { class: 'form', onsubmit: guard(() => save({ loanDays: Number(days.value), maxLoans: Number(max.value) })) },
-    h('div', { class: 'grid' }, field('Ödünç süresi (gün)', days, 'Yeni ödünçlerde geçerli olur.'), field('Bir kişide en çok kitap', max, 'Aşılınca program uyarır, engellemez.')),
+  const extend = number(settings.extendDays, 0, 365)
+  return [section('Ödünç', h('form', { class: 'form', onsubmit: guard(() => save({ loanDays: Number(days.value), extendDays: Number(extend.value), maxLoans: Number(max.value) })) },
+    h('div', { class: 'grid' }, field('Ödünç süresi (gün)', days, 'Yeni ödünçlerde geçerli olur.'), field('Uzatma süresi (gün)', extend, 'Bir kez uzatılır, son teslime eklenir. 0 yazılırsa uzatma olmaz.'), field('Bir kişide en çok kitap', max, 'Aşılınca program uyarır, engellemez.')),
     h('footer', { class: 'actions' }, h('button', { type: 'submit', class: 'button button--primary' }, 'Kaydet'))))]
 }
 
@@ -168,18 +171,62 @@ const labelPart: Part = async () => {
   const settings = app.state.settings!
   const kind = select([...Object.entries(LABEL_SHEETS).map(([value, sheet]) => ({ value, label: sheet.name })), { value: 'custom', label: 'Özel ölçü' }], settings.labelSheet)
   const place = h('input', { type: 'checkbox', checked: settings.labelShelf })
+  const spine = select([...Object.entries(LABEL_SHEETS).map(([value, sheet]) => ({ value, label: sheet.name })), { value: 'custom', label: 'Özel ölçü' }], settings.spineSheet)
   const names: [keyof LabelSheet, string][] = [['columns', 'Sütun'], ['rows', 'Satır'], ['width', 'Etiket genişliği (mm)'], ['height', 'Etiket yüksekliği (mm)'], ['left', 'Sol boşluk (mm)'], ['top', 'Üst boşluk (mm)'], ['gapX', 'Yan aralık (mm)'], ['gapY', 'Alt aralık (mm)']]
   const inputs = names.map(([key, label]) => ({ key, label, input: number(settings.labelCustom[key], 0, 297, key === 'columns' || key === 'rows' ? '1' : '0.1') }))
   const custom = h('div', { class: 'grid' }, inputs.map(({ label, input }) => field(label, input)))
-  const fit = (): void => { custom.hidden = kind.value !== 'custom' }
+  const fit = (): void => { custom.hidden = kind.value !== 'custom' && spine.value !== 'custom' }
   kind.addEventListener('change', fit)
+  spine.addEventListener('change', fit)
   fit()
   return [section('Etiket kâğıdı', h('form', {
     class: 'form', onsubmit: guard(() => save({
-      labelSheet: kind.value, labelShelf: place.checked,
+      labelSheet: kind.value, spineSheet: spine.value, labelShelf: place.checked,
       labelCustom: Object.fromEntries(inputs.map(({ key, input }) => [key, Number(input.value)])) as unknown as LabelSheet,
     })),
-  }, field('A4 etiket kâğıdı', kind), custom, h('label', { class: 'check' }, place, 'Etikete dolap ve rafı da yaz (kitap taşınırsa etiket eskir)'), h('footer', { class: 'actions' }, h('button', { type: 'submit', class: 'button button--primary' }, 'Kaydet'))))]
+  }, h('div', { class: 'grid' }, field('Barkod etiketi kâğıdı (A4)', kind), field('Sırt etiketi kâğıdı (A4)', spine)), custom, h('label', { class: 'check' }, place, 'Etikete dolap ve rafı da yaz (kitap taşınırsa etiket eskir)'), h('footer', { class: 'actions' }, h('button', { type: 'submit', class: 'button button--primary' }, 'Kaydet'))))]
+}
+
+const catalogPart: Part = async redraw => {
+  const [state, covers] = await Promise.all([api.catalog.state(), api.covers.counts()])
+  const address = h('input', { type: 'url', value: state.address, required: true, autocomplete: 'off' })
+  const key = h('input', { type: 'password', autocomplete: 'off', required: !state.connected })
+  const auto = h('input', { type: 'checkbox', checked: state.auto })
+  return [
+    section('Web kataloğu',
+      h('p', {}, 'Öğrenciler kitapları internetten arar ve rafta olup olmadığını görür. Katalog herkese açıktır.'),
+      h('p', { class: 'warning warning--info' }, 'Yalnız kitabın bilgileri (ad, yazar, konu, yayınevi, yıl, ISBN, kapak), yeri ve kaç kopyanın rafta olduğu gönderilir. Üyeler, ödünç kayıtları ve notlar hiç gönderilmez.'),
+      state.connected && h('dl', { class: 'facts' }, h('dt', {}, 'Son güncelleme'), h('dd', {}, showMoment(state.sentAt) || 'Henüz yok')),
+      state.problem ? h('p', { class: 'warning warning--bad' }, `Son deneme olmadı: ${state.problem}`) : '',
+      h('footer', { class: 'actions' }, button('QR kod yazdır', () => openQr(state.address, app.state.settings!.schoolName)), button('Kataloğu aç', () => api.catalog.open()), state.connected && button('Şimdi güncelle', async () => {
+        try {
+          toast(`Katalog güncellendi: ${(await api.catalog.send()).toLocaleString('tr')} kitap.`)
+        } finally {
+          await redraw()
+        }
+      }, { kind: 'primary' }))),
+    section('Kapak görselleri',
+      h('p', {}, `${covers.covers.toLocaleString('tr')} kitabın kapağı var.`, covers.left > 0 && ` ISBN’i olan ${covers.left.toLocaleString('tr')} kitabın kapağı henüz aranmadı.`),
+      h('p', { class: 'muted' }, 'İnternette olmayan kapak, kitap kartındaki “Kapak ekle” ile elle konur. Kapağı olmayan kitap konusunun renginde görünür.'),
+      h('footer', { class: 'actions' }, button('Kapakları getir', async () => {
+        await fetchCovers()
+        await redraw()
+      }, { disabled: covers.left === 0 }))),
+    section('Bağlantı', h('form', {
+      class: 'form', onsubmit: guard(async () => {
+        await api.catalog.save({ address: address.value, key: key.value, auto: auto.checked })
+        toast('Kaydedildi.')
+        await redraw()
+      }),
+    }, field('Katalog adresi', address), field('Anahtar', key, state.connected ? 'Kayıtlı. Değişmeyecekse boş bırakın.' : 'Siteyi kuran kişinin verdiği anahtar.'),
+    h('label', { class: 'check' }, auto, 'Program kapanırken kendiliğinden güncelle (internet varsa)'),
+    h('p', { class: 'muted' }, 'Bağlantı yalnız bu bilgisayarda durur, yedeklere girmez. Kataloğu tek bilgisayar güncellemeli: kütüphanede kullanılan.'),
+    h('footer', { class: 'actions' }, state.connected && button('Bağlantıyı kaldır', async () => {
+      if (!await confirmDialog('Bağlantıyı kaldır', 'Bu bilgisayar kataloğu artık güncellemez. Sitedeki katalog son hâliyle kalır.', 'Kaldır')) return
+      await api.catalog.disconnect()
+      await redraw()
+    }), h('button', { type: 'submit', class: 'button button--primary' }, 'Kaydet')))),
+  ]
 }
 
 const programPart: Part = async () => [
@@ -194,6 +241,7 @@ const PARTS: Record<string, { title: string; admin: boolean; part: Part }> = {
   users: { title: 'Kullanıcılar', admin: true, part: usersPart },
   backup: { title: 'Yedekleme', admin: true, part: backupPart },
   labels: { title: 'Etiket', admin: true, part: labelPart },
+  catalog: { title: 'Web kataloğu', admin: true, part: catalogPart },
   program: { title: 'Program', admin: false, part: programPart },
 }
 
@@ -203,8 +251,8 @@ export function settingsPage(wanted = ''): HTMLElement {
   const box = h('div', { class: 'stack' })
   const draw = async (): Promise<void> => box.replaceChildren(...await current.part(draw))
   draw().catch(showError)
-  return h('div', { class: 'page' }, heading('Ayarlar'), h('nav', { class: 'tabs', 'aria-label': 'Ayar bölümleri' }, allowed.map(([key, part]) => h('button', {
+  return listPage(heading('Ayarlar'), h('nav', { class: 'tabs', 'aria-label': 'Ayar bölümleri' }, allowed.map(([key, part]) => h('button', {
     type: 'button', class: key === name ? 'is-active' : '', 'aria-current': key === name ? 'page' : undefined, onclick: () => app.go('settings', key),
   }, part.title))),
-  !isAdmin() && h('p', { class: 'muted' }, 'Öteki ayarlar için yönetici girişi gerekir.'), box)
+  isAdmin() ? '' : h('p', { class: 'muted' }, 'Öteki ayarlar için yönetici girişi gerekir.'), box)
 }

@@ -91,11 +91,28 @@ async function createWindow(): Promise<void> {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  /** True while the closed program still sends the web catalogue; opening it again meanwhile starts it anew. */
+  let sending = false
+  let again = false
+  const leave = (): void => {
+    if (again) app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args: [] } : {})
+    app.quit()
+  }
   app.on('second-instance', () => {
+    if (sending) {
+      again = true
+      leave()
+      return
+    }
     if (window?.isMinimized()) window.restore()
     window?.focus()
   })
-  app.on('window-all-closed', () => app.quit())
+  app.on('window-all-closed', () => {
+    const pack = library?.closeWithCatalog()
+    if (!pack) return app.quit()
+    sending = true
+    library!.catalog.send(pack).catch(error => console.error((error as Error).message)).finally(leave)
+  })
   // The day's last backup is taken as the program closes.
   app.on('will-quit', () => library?.close())
 
@@ -104,7 +121,19 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
     registerAppProtocol()
     const userData = app.getPath('userData')
-    library = new Library(userData)
+    library = new Library(userData, async url => {
+      const response = await net.fetch(url, { headers: { accept: 'application/json', 'user-agent': 'awLIB' }, signal: AbortSignal.timeout(30_000) })
+      if (!response.ok) throw new Error(String(response.status))
+      return response.text()
+    }, async (url, key, body) => {
+      // A redirect would carry the key to another address.
+      const response = await net.fetch(url, { method: 'POST', body, redirect: 'error', headers: { 'content-type': 'application/gzip', 'x-katalog-anahtar': key, 'user-agent': 'awLIB' }, signal: AbortSignal.timeout(60_000) })
+      return { status: response.status, text: await response.text() }
+    }, async url => {
+      const response = await net.fetch(url, { headers: { 'user-agent': 'awLIB' }, signal: AbortSignal.timeout(20_000) })
+      if (!response.ok) throw new Error(String(response.status))
+      return new Uint8Array(await response.arrayBuffer())
+    })
     const updater = new Updater({
       repository: manifest.repository?.url.match(/github\.com\/([^/]+\/[^/.]+)/)?.[1] ?? '',
       version: manifest.version,

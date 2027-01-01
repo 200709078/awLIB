@@ -1,10 +1,10 @@
 import { api, type Copy, type Shelf } from '../api'
 import { app, confirmLoss, goneLabel, heading, memberLine, originText } from '../app'
-import { button, confirmDialog, guard, h, openDialog, select, showError, table, toast } from '../ui/dom'
+import { button, confirmDialog, guard, h, openDialog, select, showError, table } from '../ui/dom'
 import { catchTyping, listenScanner } from '../ui/scan'
 
 /** Asks which copy was meant when a code belongs to more than one. */
-async function chooseCopy(copies: Copy[]): Promise<Copy | null> {
+export async function chooseCopy(copies: Copy[]): Promise<Copy | null> {
   if (copies.length === 1) return copies[0]!
   let chosen: Copy | null = null
   await openDialog('Hangi kitap?', ({ close }) => [h('div', { class: 'choices' }, copies.map(copy => h('button', {
@@ -19,74 +19,25 @@ async function chooseCopy(copies: Copy[]): Promise<Copy | null> {
 /** Unfinished counts stay while other pages are open. */
 const counting: { shelfId: number; copies: Map<number, Copy>; unknown: Set<string> } = { shelfId: 0, copies: new Map(), unknown: new Set() }
 
-function noShelves(title: string): HTMLElement {
+export function noShelves(title: string): HTMLElement {
   return h('div', { class: 'page' }, heading(title, button('Kitaplar', () => app.go('books'))), h('p', { class: 'empty' }, 'Önce dolap ve raflar tanımlanmalı: Ayarlar → Dolaplar ve raflar (yönetici girişi gerekir).'))
 }
 
-function shelfSelect(shelves: Shelf[], value: number): HTMLSelectElement {
+export function shelfSelect(shelves: Shelf[], value: number): HTMLSelectElement {
   return select([{ value: 0, label: 'Raf seçin' }, ...shelves.map(shelf => ({ value: shelf.id, label: shelf.label }))], value, { 'aria-label': 'Raf' })
 }
 
-const scanBox = (): HTMLInputElement => h('input', { type: 'text', class: 'scan', placeholder: 'Raftaki kitapları peş peşe okutun', 'aria-label': 'Barkod', autocomplete: 'off' })
+export const scanBox = (): HTMLInputElement => h('input', { type: 'text', class: 'scan', placeholder: 'Raftaki kitapları peş peşe okutun', 'aria-label': 'Barkod', autocomplete: 'off' })
 
 /** Codes are handled one after another, however fast they are read. */
-function queue(work: (code: string) => Promise<void>): (code: string) => void {
+export function queue(work: (code: string) => Promise<void>): (code: string) => void {
   let line = Promise.resolve()
   return code => { line = line.then(() => work(code)).catch(showError) }
 }
 
-/** Toplu yerleştirme: choose a shelf, scan its books. */
-export function placePage(): HTMLElement {
-  const page = h('div', { class: 'page' })
-  const start = async (): Promise<void> => {
-    const shelves = await api.books.shelves()
-    if (shelves.length === 0) return page.replaceWith(noShelves('Toplu yerleştirme'))
-    const shelf = shelfSelect(shelves, 0)
-    const scan = scanBox()
-    const list = h('section', {})
-    const placed: { copy: Copy; to: string; undone: boolean }[] = []
-    const draw = (): void => list.replaceChildren(h('h2', {}, `Yerleştirilenler (${placed.filter(item => !item.undone).length})`), table([
-      { title: 'Kitap', cell: item => item.copy.title },
-      { title: 'Barkod', cell: item => item.copy.barcode },
-      { title: 'Eski yeri', cell: item => item.copy.place || '—' },
-      { title: 'Yeni yeri', cell: item => (item.undone ? 'Geri alındı' : item.to) },
-      {
-        title: '', number: true, cell: item => !item.undone && button('Geri al', async () => {
-          await api.books.place(item.copy.id, item.copy.shelfId)
-          item.undone = true
-          draw()
-          scan.focus()
-        }, { kind: 'plain' }),
-      },
-    ], placed, { empty: 'Raf seçip kitapları okutun; her okutulan kitabın yeri hemen kaydedilir.' }))
-    const onCode = queue(async code => {
-      scan.value = ''
-      const target = shelves.find(item => item.id === Number(shelf.value))
-      if (!target) throw new Error('Önce raf seçin.')
-      const { by, copies } = await api.desk.find(code)
-      if (by === 'none' || by === 'text') throw new Error(`“${code}” kayıtlı değil.`)
-      const copy = await chooseCopy(copies)
-      scan.focus()
-      if (!copy) return
-      if (copy.shelfId === target.id) return toast(`Zaten bu rafta: ${copy.title}`)
-      await api.books.place(copy.id, target.id)
-      placed.unshift({ copy, to: target.label, undone: false })
-      draw()
-    })
-    listenScanner(scan, onCode)
-    catchTyping(scan)
-    shelf.addEventListener('change', () => scan.focus())
-    draw()
-    page.append(heading('Toplu yerleştirme', button('Kitaplar', () => app.go('books'))), h('div', { class: 'row' }, shelf), scan, list)
-    shelf.focus()
-  }
-  start().catch(showError)
-  return page
-}
-
 /** Raf sayımı: scan what is on the shelf, then see what differs from the records. */
 export function countPage(): HTMLElement {
-  const page = h('div', { class: 'page' })
+  const page = h('div', { class: 'page page--list' })
   const start = async (): Promise<void> => {
     const shelves = await api.books.shelves()
     if (shelves.length === 0) return page.replaceWith(noShelves('Raf sayımı'))
@@ -156,7 +107,7 @@ export function countPage(): HTMLElement {
       clear()
       await draw()
       scan.focus()
-    }), button('Kitaplar', () => app.go('books'))), h('div', { class: 'row' }, shelf), scan, box)
+    }), button('Kitaplar', () => app.go('books'))), h('div', { class: 'row' }, shelf), scan, h('div', { class: 'list' }, box))
     await draw()
     if (counting.shelfId) scan.focus()
     else shelf.focus()

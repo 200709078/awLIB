@@ -32,5 +32,6 @@ export type Copy = Awaited<ReturnType<typeof api.desk.copy>>
 export type Member = Awaited<ReturnType<typeof api.members.list>>[number]
 export type Standing = Awaited<ReturnType<typeof api.desk.standing>>
 export type BookDetail = Awaited<ReturnType<typeof api.books.get>>
+export type IntakeRow = Awaited<ReturnType<typeof api.intake.list>>[number]
 export type Shelf = Awaited<ReturnType<typeof api.books.shelves>>[number]
 export type Settings = NonNullable<SessionState['settings']>
