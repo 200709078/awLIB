@@ -310,6 +310,7 @@ Her adım kullanıcının açık onayıyla başlar; bitince denenir ve durulur.
 - [x] Katalog anahtarı kaybolmasın (istek ve onay 2027-01-01, 0.2.1): anahtar veritabanında ve yedeklerde; "Kataloğu bu bilgisayar
   güncellesin" seçeneği yalnız o bilgisayarda durur, yedek başka bilgisayara yüklenince kapalı gelir; "Anahtarı yenile" eskisini
   geçersiz kılar ve yedek alır. Hem bilgisayar hem bütün yedekler kaybolursa `npm run katalog -- --yeni-anahtar`.
+- [x] **0.2.1 yayımlandı** (kullanıcı izni 2027-01-01): Windows ve Linux paketleri GitHub'da. Okulun USB'sinde `awLIB-OKUL/` klasörü: kurulumlar, yedek, yapılacaklar listesi. Okuldaki kurulum bekliyor.
 - [ ] Okuldaki bilgisayarda yedek yüklendikten sonra Ayarlar → Web kataloğu → "Kataloğu bu bilgisayar güncellesin" açılacak.
 - [x] Dewey listesi: okuldaki pano değil, gerçek Dewey sınıflandırması kullanılacak (kullanıcı, 2026-12-31).
 - [x] Dewey'in Türkiye uygulaması kullanılıyor (onay 2026-12-31). Fark: Türkçe edebiyat Türkiye'de 810, özgünde 894.35; Türk
